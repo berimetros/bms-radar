@@ -1,0 +1,45 @@
+{
+  "latest": "4.2.0",
+  "tag": "v4.2.0",
+  "format": "V41W",
+  "license": "MIT",
+  "released": "2026-12-16",
+  "weights_file": "v42_weights.bin",
+  "size_bytes": 2362460,
+  "sha256": "ab755251f3a3d198b9e3cd6fc5b062407588d40acd843f5e9ad7a9c442f83bc4",
+  "models_count": 30,
+  "heads": [
+    "easy",
+    "hard"
+  ],
+  "min_sdk": "4.2.0",
+  "pages_mirror": "https://keiz2924.github.io/bms-analyzer/models/v42_weights.bin",
+  "release_url": "https://raw.githubusercontent.com/KEIZ2924/bms-analyzer/main/models/v42_weights.bin",
+  "releases_page": "https://github.com/KEIZ2924/bms-analyzer/releases",
+  "metrics": {
+    "easy_v1_dev_mae": 0.5091,
+    "easy_oof_mae": 0.840373,
+    "hard_oof_mae": 0.843078,
+    "easy_blind_mae": 0.5028,
+    "hard_blind_mae": 0.6099,
+    "hard_blind_r": 0.9941,
+    "hard_total_ge240_invariance": 0
+  },
+  "changelog": "V4.2 Step 4 expF. Adds per-key minijacks, delays and hand patterns. Trains on calibrated lower bounds for charts with few clears. Requires the V4.2 feature extractor.",
+  "history": [
+    {
+      "version": "4.2.0",
+      "tag": "v4.2.0",
+      "released": "2026-12-16",
+      "weights_file": "v42_weights.bin",
+      "sha256": "ab755251f3a3d198b9e3cd6fc5b062407588d40acd843f5e9ad7a9c442f83bc4"
+    },
+    {
+      "version": "4.1.0",
+      "tag": "v4.1.0",
+      "released": "2026-12-15",
+      "weights_file": "v41_weights.bin",
+      "sha256": "7c160642a65b23a8bcf9870c76960c693895d0d14d9844aac418fdb1c08ef67a"
+    }
+  ]
+}

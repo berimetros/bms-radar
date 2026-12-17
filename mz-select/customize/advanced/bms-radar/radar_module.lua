@@ -1,0 +1,1373 @@
+local parts = {}
+
+local OP_RADAR_ANIM_OFF  = get_property_op()
+local OP_RADAR_ANIM_ON   = get_property_op()
+local OP_RADAR_LITE_OFF  = get_property_op()
+local OP_RADAR_LITE_ON   = get_property_op()
+local OP_RADAR_LITE_WIRE = get_property_op()
+local OP_EST_KEIZ        = get_property_op()
+local OP_EST_KOMASAN     = get_property_op()
+local OP_EST_WALKURE     = get_property_op()
+local OP_EST_OFF         = get_property_op()
+local TIMER_RADAR        = get_customTimer_id()
+
+parts.property = {
+	{name = "チャートアニメーション", item = {
+		{name = "ON",  op = OP_RADAR_ANIM_ON},
+		{name = "OFF", op = OP_RADAR_ANIM_OFF}
+	}, def = "ON"},
+	{name = "描画軽量化 (beatoraja推奨)", item = {
+		{name = "OFF",             op = OP_RADAR_LITE_OFF},
+		{name = "ON (軽量)",        op = OP_RADAR_LITE_ON},
+		{name = "超軽量 (枠線のみ)", op = OP_RADAR_LITE_WIRE}
+	}, def = "OFF"},
+	{name = "推定難易度ソース", item = {
+		{name = "keiz_BMS Difficulty (radar_keiz.csv)", op = OP_EST_KEIZ},
+		{name = "komasan (radar_komasan.csv)",          op = OP_EST_KOMASAN},
+		{name = "walkure (radar_walkure.csv)",          op = OP_EST_WALKURE},
+		{name = "非表示",                                op = OP_EST_OFF}
+	}, def = "keiz_BMS Difficulty (radar_keiz.csv)"},
+}
+
+local function load_chart(parts_position, use_bar)
+	parts_position = parts_position or {x = 663, y = 241}
+	local use_anim = (skin_config and skin_config.option and skin_config.option["チャートアニメーション"]) ~= OP_RADAR_ANIM_OFF
+	local lite_opt = skin_config and skin_config.option and skin_config.option["描画軽量化 (beatoraja推奨)"]
+	local use_wire = (lite_opt == OP_RADAR_LITE_WIRE)
+	local use_lite = (lite_opt == OP_RADAR_LITE_ON) or use_wire
+	local is_luaj = (type(_VERSION) == "string" and string.find(_VERSION, "Luaj", 1, true) ~= nil) or (luajava ~= nil)
+	do
+
+		local RADAR_MAX = 500
+		local RADAR_AXES = {
+			{key = "notes",   r = 80,  g = 195, b = 255},
+			{key = "peak",    r = 255, g = 95,  b = 105},
+			{key = "chord",   r = 255, g = 175, b = 65},
+			{key = "ln",      r = 80,  g = 220, b = 140},
+			{key = "scratch", r = 245, g = 105, b = 195},
+			{key = "gimmick", r = 175, g = 125, b = 255},
+			{key = "jack",    r = 245, g = 225, b = 80},
+			{key = "delay",   r = 70,  g = 225, b = 220},
+			{key = "axis",    r = 165, g = 240, b = 75},
+			{key = "gachi",   r = 255, g = 132, b = 72},
+		}
+
+		local function clamp_score(v)
+			local n = tonumber(v)
+			if not n then return 0 end
+			n = math.floor(n + 0.5)
+			if n < 0 then return 0 end
+			if n > RADAR_MAX then return RADAR_MAX end
+			return n
+		end
+
+		local function trim_cr(line)
+			local len = #line
+			if len > 0 and string.byte(line, len) == 13 then
+				return string.sub(line, 1, len - 1)
+			end
+			return line
+		end
+
+		local function trim_ws(s)
+			if type(s) ~= "string" then return "" end
+			local i = 1
+			local j = #s
+			while i <= j and string.byte(s, i) <= 32 do i = i + 1 end
+			while j >= i and string.byte(s, j) <= 32 do j = j - 1 end
+			if i > j then return "" end
+			return string.sub(s, i, j)
+		end
+
+		-- Pattern-free RFC4180 CSV parser (byte scanning only; stops once max_cols are collected)
+		local function parse_csv_line_nopattern(line, max_cols)
+			local fields = {}
+			local fcount = 0
+			local len = #line
+			local i = 1
+			while i <= len do
+				local b = string.byte(line, i)
+				if b == 34 then -- '"'
+					i = i + 1
+					local seg_start = i
+					local parts_buf = nil
+					while i <= len do
+						if string.byte(line, i) == 34 then
+							if i + 1 <= len and string.byte(line, i + 1) == 34 then
+								if not parts_buf then parts_buf = {} end
+								if i > seg_start then
+									parts_buf[#parts_buf + 1] = string.sub(line, seg_start, i - 1)
+								end
+								parts_buf[#parts_buf + 1] = '"'
+								i = i + 2
+								seg_start = i
+							else
+								break
+							end
+						else
+							i = i + 1
+						end
+					end
+					local val
+					if parts_buf then
+						if i > seg_start then
+							parts_buf[#parts_buf + 1] = string.sub(line, seg_start, i - 1)
+						end
+						val = table.concat(parts_buf)
+					else
+						val = string.sub(line, seg_start, i - 1)
+					end
+					fcount = fcount + 1
+					fields[fcount] = val
+					if max_cols and fcount >= max_cols then break end
+					if i <= len and string.byte(line, i) == 34 then
+						i = i + 1
+					end
+					if i <= len and string.byte(line, i) == 44 then -- ','
+						i = i + 1
+						if i > len then
+							fcount = fcount + 1
+							fields[fcount] = ""
+						end
+					end
+				else
+					local start_pos = i
+					while i <= len and string.byte(line, i) ~= 44 do
+						i = i + 1
+					end
+					fcount = fcount + 1
+					fields[fcount] = string.sub(line, start_pos, i - 1)
+					if max_cols and fcount >= max_cols then break end
+					if i <= len and string.byte(line, i) == 44 then
+						i = i + 1
+						if i > len then
+							fcount = fcount + 1
+							fields[fcount] = ""
+						end
+					else
+						break
+					end
+				end
+			end
+			return fields
+		end
+
+		local function collect_candidates(filename)
+			local list = {}
+			local rel_data = "customize/advanced/bms-radar/data/" .. filename
+			if skin_config and skin_config.get_path then
+				local pd = skin_config.get_path(rel_data)
+				if pd and pd ~= "" then table.insert(list, pd) end
+				local pr = skin_config.get_path(filename)
+				if pr and pr ~= "" then table.insert(list, pr) end
+			end
+			if ADVANCED_PATH and ADVANCED_PATH ~= "" then
+				table.insert(list, ADVANCED_PATH .. "/bms-radar/data/" .. filename)
+			end
+			table.insert(list, "skin/m_select/" .. rel_data)
+			table.insert(list, "skin/mz-select/" .. rel_data)
+			table.insert(list, "skin/m_select/" .. filename)
+			table.insert(list, "skin/mz-select/" .. filename)
+			table.insert(list, filename)
+			return list
+		end
+
+		local est_opt = skin_config.option["推定難易度ソース"]
+		local est_hide = (est_opt == OP_EST_OFF)
+		local lua_files = {"radar_keiz.lua", "radar.lua"}
+		local csv_files = {"radar_keiz.csv", "radar.csv"}
+		if est_opt == OP_EST_KOMASAN then
+			lua_files = {"radar_komasan.lua", "radar.lua"}
+			csv_files = {"radar_komasan.csv", "radar.csv"}
+		elseif est_opt == OP_EST_WALKURE then
+			lua_files = {"radar_walkure.lua", "radar.lua"}
+			csv_files = {"radar_walkure.csv", "radar.csv"}
+		end
+
+		local radar_db = nil
+		local loaded_file = nil
+
+		-- Priority 1: Load pre-generated Lua DB (zero pattern work, fast table load)
+		for _, fname in ipairs(lua_files) do
+			for _, p in ipairs(collect_candidates(fname)) do
+				local fh = io.open(p, "r")
+				if fh then
+					fh:close()
+					if is_luaj and _G then _G.BMS_RADAR_SLIM_DB = true end
+					local ok, db = pcall(dofile, p)
+					if is_luaj and _G then _G.BMS_RADAR_SLIM_DB = nil end
+					if ok and type(db) == "table" and (type(db.by_md5) == "table" or type(db.by_title) == "table") then
+						radar_db = db
+						if is_luaj then
+							radar_db.by_sha256 = nil
+							radar_db.by_md5 = nil
+							if collectgarbage then collectgarbage("collect") end
+						end
+						loaded_file = fname
+						break
+					end
+				end
+			end
+			if radar_db then break end
+		end
+
+		-- Priority 2: Fallback to radar CSV without any Lua pattern functions
+		if not radar_db then
+			radar_db = {
+				by_sha256 = {},
+				by_md5 = {},
+				by_title_notes = {},
+				by_title = {},
+			}
+			local fh = nil
+			for _, fname in ipairs(csv_files) do
+				for _, p in ipairs(collect_candidates(fname)) do
+					fh = io.open(p, "r")
+					if fh then
+						loaded_file = fname
+						break
+					end
+				end
+				if fh then break end
+			end
+
+			if fh then
+				local col = nil
+				local max_needed_col = 0
+				local line_no = 0
+				for raw_line in fh:lines() do
+					line_no = line_no + 1
+					local line = trim_cr(raw_line)
+					if line_no == 1 then
+						if #line >= 3 and string.byte(line, 1) == 239 and string.byte(line, 2) == 187 and string.byte(line, 3) == 191 then
+							line = string.sub(line, 4)
+						end
+						local hdr = parse_csv_line_nopattern(line, nil)
+						col = {}
+						for idx, name in ipairs(hdr) do
+							col[name] = idx
+						end
+						local needed = {"sha256", "md5", "title", "notes_count", "bmsir_est_level", "bmsir_confidence", "est_easy", "est_easy_conf", "est_hard", "est_hard_conf"}
+						for _, k in ipairs(needed) do
+							if col[k] and col[k] > max_needed_col then max_needed_col = col[k] end
+						end
+						for _, ax in ipairs(RADAR_AXES) do
+							if col[ax.key] and col[ax.key] > max_needed_col then max_needed_col = col[ax.key] end
+						end
+						if max_needed_col == 0 then max_needed_col = nil end
+					elseif line ~= "" and col then
+						local row = parse_csv_line_nopattern(line, max_needed_col)
+						local entry = {}
+						for idx_ax, ax in ipairs(RADAR_AXES) do
+							local idx = col[ax.key]
+							entry[idx_ax] = idx and clamp_score(row[idx]) or 0
+						end
+						local est_idx = col["bmsir_est_level"]
+						local est_e_idx = col["est_easy"]
+						local est_h_idx = col["est_hard"]
+						local est_val = est_idx and trim_ws(row[est_idx] or "") or ""
+						local est_e_val = est_e_idx and trim_ws(row[est_e_idx] or "") or ""
+						local est_h_val = est_h_idx and trim_ws(row[est_h_idx] or "") or ""
+						if est_val ~= "" or est_e_val ~= "" or est_h_val ~= "" then
+							entry[11] = est_val
+							entry[12] = col["bmsir_confidence"] and trim_ws(row[col["bmsir_confidence"]] or "") or ""
+							if est_e_val ~= "" or est_h_val ~= "" then
+								entry[13] = est_e_val
+								entry[14] = col["est_easy_conf"] and trim_ws(row[col["est_easy_conf"]] or "") or ""
+								entry[15] = est_h_val
+								entry[16] = col["est_hard_conf"] and trim_ws(row[col["est_hard_conf"]] or "") or ""
+							end
+						end
+						if not is_luaj then
+							local sha = col["sha256"] and string.lower(row[col["sha256"]] or "") or ""
+							local md5 = col["md5"] and string.lower(row[col["md5"]] or "") or ""
+							if sha ~= "" then
+								radar_db.by_sha256[sha] = entry
+							end
+							if md5 ~= "" then
+								radar_db.by_md5[md5] = entry
+							end
+						end
+						local title = col["title"] and (row[col["title"]] or "") or ""
+						local nc = col["notes_count"] and tonumber(row[col["notes_count"]]) or nil
+						if title ~= "" then
+							if nc then
+								local tk = title .. "\t" .. tostring(math.floor(nc + 0.5))
+								if not radar_db.by_title_notes[tk] then
+									radar_db.by_title_notes[tk] = entry
+								end
+							end
+							if not radar_db.by_title[title] then
+								radar_db.by_title[title] = entry
+							end
+						end
+					end
+				end
+				fh:close()
+			end
+		end
+
+		local est_source_label = ""
+		if not est_hide then
+			if loaded_file == "radar_komasan.lua" or loaded_file == "radar_komasan.csv" then
+				est_source_label = "komasan EST"
+			elseif loaded_file == "radar_walkure.lua" or loaded_file == "radar_walkure.csv" then
+				est_source_label = "walkure EST"
+			elseif loaded_file == "radar_keiz.lua" or loaded_file == "radar_keiz.csv" then
+				est_source_label = "keiz EST"
+			elseif est_opt == OP_EST_KOMASAN then
+				est_source_label = "komasan EST"
+			elseif est_opt == OP_EST_WALKURE then
+				est_source_label = "walkure EST"
+			else
+				est_source_label = "keiz EST"
+			end
+		end
+
+		local ANIM_DUR_MS = 100
+		local ANIM_DUR_SEC = ANIM_DUR_MS / 1000.0
+		local HALF_PI = math.pi * 0.5
+		local fallback_clock = 0
+		local function get_now_sec()
+			if os and os.clock then
+				return os.clock()
+			end
+			fallback_clock = fallback_clock + (1.0 / 60.0)
+			return fallback_clock
+		end
+
+		local current = {
+			key = "",
+			raw_sha = nil,
+			raw_md5 = nil,
+			raw_title = nil,
+			raw_nc = -999999,
+			is_song = false,
+			found = false,
+			est_level = "",
+			has_multi = false,
+			est_easy = "",
+			est_normal = "",
+			est_hard = "",
+			dominant = 0,
+			active_color = 0,
+			color_pos = 0,
+			max_v = 0,
+			zoom_tier = 1,
+			display_tier = 1,
+			zoom_step = 50.0,
+			display_step = 50.0,
+			max_r = 180.0,
+			has_prev = false,
+			values = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+			display = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+			val_int = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+			val_str = {"--", "--", "--", "--", "--", "--", "--", "--", "--", "--"},
+			val_over200 = {false, false, false, false, false, false, false, false, false, false},
+			tn_str = "",
+			last_total = -1,
+			last_nc = -1,
+			tri_case = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+			edge_vis = {false, false, false, false, false, false, false, false, false, false},
+			dot_vis = {false, false, false, false, false, false, false, false, false, false},
+			color_ms = 500,
+			dot_ms = {10, 10, 10, 10, 10, 10, 10, 10, 10, 10},
+			tri_q_ms = {500, 500, 500, 500, 500, 500, 500, 500, 500, 500},
+			tri_s_ms = {10, 10, 10, 10, 10, 10, 10, 10, 10, 10},
+			edge_ms = {5, 5, 5, 5, 5, 5, 5, 5, 5, 5},
+		}
+		local anim = {
+			active = false,
+			start_sec = 0,
+			from = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+			to = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+			color_from = 0,
+			color_diff = 0,
+			step_from = 50.0,
+			step_to = 50.0,
+			tier_from = 1,
+		}
+		local on_selection_updated = nil
+		local on_frame_tick = nil
+		local on_every_frame = nil
+
+		local function sync_display_strings()
+			if not current.found then
+				for i = 1, #RADAR_AXES do
+					current.val_int[i] = 0
+					current.val_str[i] = "--"
+					current.val_over200[i] = false
+				end
+			else
+				for i = 1, #RADAR_AXES do
+					local iv = math.floor(current.display[i] + 0.5)
+					current.val_int[i] = iv
+					current.val_str[i] = tostring(iv)
+					current.val_over200[i] = (iv > 200)
+				end
+			end
+		end
+
+		local function update_radar_selection()
+			if main_state.option then
+				current.is_song = main_state.option(2) and true or false
+			else
+				current.is_song = true
+			end
+
+			local total = (main_state and main_state.number) and (main_state.number(368) or -1) or -1
+			local nc = (main_state and main_state.number) and (main_state.number(74) or -1) or -1
+			if total ~= current.last_total or nc ~= current.last_nc then
+				current.last_total = total
+				current.last_nc = nc
+				if total > 0 and nc > 0 then
+					current.tn_str = string.format("T/N %.3f", total / nc)
+				else
+					current.tn_str = ""
+				end
+			end
+
+			local raw_sha = is_luaj and "" or (main_state.text(1031) or "")
+			local raw_md5 = is_luaj and "" or (main_state.text(1030) or "")
+			local title = main_state.text(12) or ""
+			if raw_sha ~= current.raw_sha or raw_md5 ~= current.raw_md5 or title ~= current.raw_title or nc ~= current.raw_nc then
+				current.raw_sha = raw_sha
+				current.raw_md5 = raw_md5
+				current.raw_title = title
+				current.raw_nc = nc
+				local sha = (raw_sha ~= "") and string.lower(raw_sha) or ""
+				local md5 = (raw_md5 ~= "") and string.lower(raw_md5) or ""
+
+				local entry = nil
+				if sha ~= "" and radar_db.by_sha256 then
+					entry = radar_db.by_sha256[sha]
+				end
+				if not entry and md5 ~= "" and radar_db.by_md5 then
+					entry = radar_db.by_md5[md5]
+				end
+				if not entry and title ~= "" then
+					if nc >= 0 and radar_db.by_title_notes then
+						entry = radar_db.by_title_notes[title .. "\t" .. tostring(nc)]
+					end
+					if not entry and radar_db.by_title then
+						entry = radar_db.by_title[title]
+					end
+				end
+
+				local function format_est_str(est, conf)
+					if type(est) ~= "string" or est == "" then return "" end
+					local base = est
+					if string.match(est, "^[+-]?%d") then
+						base = "★" .. est
+					end
+					if conf == "中" or conf == "低" then
+						return base .. "(" .. conf .. ")"
+					end
+					return base
+				end
+
+				if entry then
+					current.found = true
+					for idx_ax, ax in ipairs(RADAR_AXES) do
+						local raw_v = entry[idx_ax]
+						if raw_v == nil then raw_v = entry[ax.key] end
+						current.values[idx_ax] = clamp_score(raw_v)
+					end
+					if est_hide then
+						current.has_multi = false
+						current.est_easy = ""
+						current.est_normal = ""
+						current.est_hard = ""
+						current.est_level = ""
+					else
+						local est_n = format_est_str(entry[11], entry[12])
+						local est_e = format_est_str(entry[13], entry[14])
+						local est_h = format_est_str(entry[15], entry[16])
+						if est_e ~= "" or est_h ~= "" then
+							current.has_multi = true
+							current.est_easy = est_e
+							current.est_normal = est_n
+							current.est_hard = est_h
+							current.est_level = est_n
+						else
+							current.has_multi = false
+							current.est_easy = ""
+							current.est_normal = ""
+							current.est_hard = ""
+							current.est_level = est_n
+						end
+					end
+				else
+					current.found = false
+					current.has_multi = false
+					current.est_easy = ""
+					current.est_normal = ""
+					current.est_hard = ""
+					current.est_level = ""
+					for idx_ax = 1, #RADAR_AXES do
+						current.values[idx_ax] = 0
+					end
+				end
+
+				if use_anim then
+					for idx_ax = 1, #RADAR_AXES do
+						anim.from[idx_ax] = current.display[idx_ax]
+						anim.to[idx_ax] = current.values[idx_ax]
+					end
+					anim.start_sec = get_now_sec()
+					anim.active = true
+
+					if on_selection_updated then
+						on_selection_updated()
+					end
+				else
+					for idx_ax = 1, #RADAR_AXES do
+						current.display[idx_ax] = current.values[idx_ax]
+					end
+					sync_display_strings()
+					anim.active = false
+					if on_selection_updated then
+						on_selection_updated()
+					end
+					if on_frame_tick then
+						on_frame_tick(1.0, 1.0, true)
+					end
+				end
+			end
+
+			if anim.active then
+				local elapsed = get_now_sec() - anim.start_sec
+				if elapsed < 0 then elapsed = ANIM_DUR_SEC end
+				local t = elapsed / ANIM_DUR_SEC
+				local finished = false
+				if t >= 1.0 - 1e-6 then
+					t = 1.0
+					anim.active = false
+					finished = true
+				end
+				local ease = 0.65 * math.sin(t * HALF_PI) + 0.35 * t
+				if finished then
+					for idx_ax = 1, #RADAR_AXES do
+						current.display[idx_ax] = anim.to[idx_ax]
+					end
+				else
+					for idx_ax = 1, #RADAR_AXES do
+						current.display[idx_ax] = anim.from[idx_ax] + (anim.to[idx_ax] - anim.from[idx_ax]) * ease
+					end
+				end
+				sync_display_strings()
+				if on_frame_tick then
+					on_frame_tick(ease, t, finished)
+				end
+			end
+
+			if on_every_frame then
+				on_every_frame()
+			end
+		end
+
+		if use_bar then
+			parts.customTimers = {
+				{id = TIMER_RADAR, timer = update_radar_selection},
+			}
+			parts.source = {
+				{id = "default-chart-radar-bg",  path = "customize/advanced/bms-radar/assets/radar_bg.png"},
+				{id = "default-chart-radar-bar", path = "customize/advanced/bms-radar/assets/radar_bar.png"},
+			}
+			parts.image = {
+				{id = "default_chart_radar_bg", src = "default-chart-radar-bg", x = 0, y = 0, w = -1, h = -1},
+			}
+			parts.graph = {}
+			parts.value = {}
+			parts.text = {}
+			parts.destination = {
+				{id = "default_chart_radar_bg", op = {2}, dst = {{x = parts_position.x, y = parts_position.y, w = 417, h = 224}}},
+			}
+
+			local BAR_AXIS_MAP = {1, 2, 9, 8, 5, 6, 4, 7, 10, 3}
+			for row_i, idx_ax in ipairs(BAR_AXIS_MAP) do
+				local ax = RADAR_AXES[idx_ax]
+				local key = ax.key
+				local bar_id = "default_chart_radar_bar_" .. key
+				local val_id = "default_chart_radar_val_" .. key
+				local row_y = parts_position.y + (182 - (row_i - 1) * 19)
+
+				table.insert(parts.graph, {
+					id = bar_id,
+					src = "default-chart-radar-bar",
+					x = 0,
+					y = 0,
+					w = 270,
+					h = 16,
+					angle = 0,
+					value = function()
+						if not current.found and not anim.active then return 0 end
+						return current.display[idx_ax] / RADAR_MAX
+					end,
+				})
+
+				table.insert(parts.text, {
+					id = val_id,
+					font = "font-default-commonparts-mgenplus-1c-bold",
+					size = 13,
+					align = 2,
+					value = function()
+						return current.val_str[idx_ax]
+					end,
+				})
+
+				table.insert(parts.destination, {
+					id = bar_id,
+					op = {2},
+					dst = {{x = parts_position.x + 97, y = row_y, w = 270, h = 11, r = ax.r, g = ax.g, b = ax.b}},
+				})
+				table.insert(parts.destination, {
+					id = val_id,
+					op = {2},
+					dst = {{x = parts_position.x + 412, y = row_y - 1, w = 44, h = 14}},
+				})
+			end
+		else
+			-- Decagon radar chart mode (continuous vertices via customTimers + keyframe dst)
+			-- Clockwise vertex index (1..10) -> RADAR_AXES index (1..10)
+			-- 物量 -> 瞬間密度 -> 軸 -> ディレイ -> スクラッチ -> ギミック -> LN(長押し) -> 縦連 -> ガチ押し -> 同時押し
+			local OCT_AXIS_MAP = {1, 2, 9, 8, 5, 6, 4, 7, 10, 3}
+			local CENTER_X = parts_position.x + 212
+			local CENTER_Y = parts_position.y + 112
+			local R_FRAME = 72.0
+			local R_MAX = 180.0
+			local TRI_W = 184
+			local TRI_H = 120
+			local TRI_Q_N = 128
+			local EDGE_SEG_N = use_lite and 48 or 80
+			local START_DEG = -18
+			local STEP_DEG = 36
+			local DEG_TO_RAD = math.pi / 180.0
+			local RAD_TO_DEG = 180.0 / math.pi
+			local SIN36 = math.sin(36.0 * DEG_TO_RAD)
+			local COS36 = math.cos(36.0 * DEG_TO_RAD)
+
+			local VERTEX_THETA_DEG = {}
+			local VERTEX_ALPHA_DEG = {}
+			local VERTEX_UX = {}
+			local VERTEX_UY = {}
+			for v = 1, 10 do
+				local theta = START_DEG + (v - 1) * STEP_DEG
+				local rad = theta * DEG_TO_RAD
+				VERTEX_THETA_DEG[v] = theta
+				VERTEX_ALPHA_DEG[v] = 90 - theta
+				VERTEX_UX[v] = math.sin(rad)
+				VERTEX_UY[v] = math.cos(rad)
+			end
+
+			local function clamp_num(val, lo, hi)
+				if val < lo then return lo end
+				if val > hi then return hi end
+				return val
+			end
+
+			local function atan2_deg(y, x)
+				if x > 0.0 then
+					return math.atan(y / x) * RAD_TO_DEG
+				elseif x < 0.0 then
+					if y >= 0.0 then
+						return (math.atan(y / x) + math.pi) * RAD_TO_DEG
+					else
+						return (math.atan(y / x) - math.pi) * RAD_TO_DEG
+					end
+				elseif y > 0.0 then
+					return 90.0
+				elseif y < 0.0 then
+					return -90.0
+				else
+					return 0.0
+				end
+			end
+
+			local function safe_set_timer(timer_id, now, elapsed_ms)
+				local start_us = now - elapsed_ms * 1000
+				local tov = main_state.timer_off_value
+				if tov ~= nil and start_us == tov then
+					start_us = start_us + 1
+				end
+				main_state.set_timer(timer_id, start_us)
+			end
+
+			local OCT_STAR_SLOTS = {
+				{x = 158, y = 201}, -- 1: notes (物量)
+				{x = 272, y = 201}, -- 2: peak (瞬間密度)
+				{x = 304, y = 156}, -- 3: axis (軸)
+				{x = 352, y = 110}, -- 4: delay (ディレイ)
+				{x = 350, y = 64},  -- 5: scratch (スクラッチ)
+				{x = 270, y = 22},  -- 6: gimmick (ギミック)
+				{x = 118, y = 22},  -- 7: ln (LN(長押し))
+				{x = 92,  y = 64},  -- 8: jack (縦連)
+				{x = 54,  y = 110}, -- 9: gachi (ガチ押し)
+				{x = 68,  y = 156}, -- 10: chord (同時押し)
+			}
+			local OCT_VAL_SLOTS = {
+				{x = 204, y = 185, align = 2}, -- 1: notes
+				{x = 220, y = 185, align = 0}, -- 2: peak
+				{x = 286, y = 139, align = 0}, -- 3: axis
+				{x = 300, y = 93,  align = 0}, -- 4: delay
+				{x = 286, y = 47,  align = 0}, -- 5: scratch
+				{x = 220, y = 6,   align = 0}, -- 6: gimmick
+				{x = 204, y = 6,   align = 2}, -- 7: ln
+				{x = 138, y = 47,  align = 2}, -- 8: jack
+				{x = 124, y = 93,  align = 2}, -- 9: gachi
+				{x = 138, y = 139, align = 2}, -- 10: chord
+			}
+
+			local function resolve_zoom(found, max_v)
+				if not found or max_v >= 151 then
+					return 1, 50.0, R_MAX
+				elseif max_v >= 101 then
+					return 2, 37.5, R_FRAME
+				elseif max_v >= 51 then
+					return 3, 25.0, R_FRAME
+				else
+					return 4, 12.5, R_FRAME
+				end
+			end
+
+			local function score_to_radius(v, step, max_r, allow_zero)
+				if v <= 0.0 then return 0.0 end
+				if v > RADAR_MAX then v = RADAR_MAX end
+				local r = (v / step) * 18.0
+				if not allow_zero and r < 1.5 then r = 1.5 end
+				if r > max_r then r = max_r end
+				return r
+			end
+
+			-- Tie-break priority when multiple axes share the max score (specialized axes first)
+			local OCT_DOMINANT_ORDER = {4, 5, 6, 7, 10, 8, 9, 3, 2, 1}
+			-- Hue-wheel order of RADAR_AXES indices:
+			-- peak(赤) -> gachi(朱) -> chord(橙) -> jack(黄) -> axis(ライム) -> ln(緑) -> delay(シアン) -> notes(水色) -> gimmick(紫) -> scratch(ピンク)
+			local HUE_WHEEL = {2, 10, 3, 7, 9, 4, 8, 1, 6, 5}
+			local HUE_N = #HUE_WHEEL
+			local HUE_HALF = HUE_N * 0.5
+			local HUE_POS = {}
+			for pos, ax_idx in ipairs(HUE_WHEEL) do
+				HUE_POS[ax_idx] = pos
+			end
+
+			local TIMER_EDGE_COLOR = get_customTimer_id()
+			local TIMER_TRI_Q = {}
+			local TIMER_TRI_S = {}
+			local TIMER_EDGE = {}
+			local TIMER_DOT = {}
+			for s = 1, 10 do
+				if not use_wire then
+					TIMER_TRI_Q[s] = get_customTimer_id()
+					TIMER_TRI_S[s] = get_customTimer_id()
+				end
+				TIMER_EDGE[s] = get_customTimer_id()
+				TIMER_DOT[s] = get_customTimer_id()
+			end
+
+			local function sync_color_state(active_c)
+				if active_c == current.active_color then
+					return
+				end
+				current.active_color = active_c
+				if active_c >= 1 and active_c <= 10 then
+					current.color_ms = (active_c - 1) * 1000 + 500
+				end
+			end
+
+			local r_list = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+			local function update_geometry_from_display(animating)
+				local cap_r
+				if not animating then
+					cap_r = current.max_r
+				elseif current.display_tier >= 2 then
+					cap_r = R_FRAME
+				else
+					cap_r = R_MAX
+				end
+				local max_disp_r = 0.0
+				for v = 1, 10 do
+					local ax_idx = OCT_AXIS_MAP[v]
+					local r = score_to_radius(current.display[ax_idx], current.display_step, cap_r, animating or current.values[ax_idx] <= 0)
+					r_list[v] = r
+					if r > max_disp_r then
+						max_disp_r = r
+					end
+				end
+				if animating and anim.tier_from == 1 and current.zoom_tier >= 2 and current.display_tier == 1 and max_disp_r <= R_FRAME + 1e-6 then
+					current.display_tier = current.zoom_tier
+				end
+
+				for v = 1, 10 do
+					local r = r_list[v]
+					if r > 0.0 then
+						current.dot_vis[v] = true
+						current.dot_ms[v] = clamp_num(math.floor(r * 100.0 + 0.5), 10, 17990)
+					else
+						current.dot_vis[v] = false
+					end
+				end
+
+				for s = 1, 10 do
+					local ra = r_list[s]
+					local rb = r_list[(s % 10) + 1]
+					if ra > 0.0 and rb > 0.0 then
+						local rmax, rmin
+						if ra >= rb then
+							current.tri_case[s] = 1
+							rmax = ra
+							rmin = rb
+						else
+							current.tri_case[s] = 2
+							rmax = rb
+							rmin = ra
+						end
+						local scale_s = rmax / R_MAX
+						local q = rmin / rmax
+						local q_idx = clamp_num(math.floor(q * TRI_Q_N - 0.5), 0, TRI_Q_N - 1)
+						current.tri_q_ms[s] = q_idx * 1000 + 500
+						current.tri_s_ms[s] = clamp_num(math.floor(scale_s * 10000.0 + 0.5), 10, 9990)
+					else
+						current.tri_case[s] = 0
+					end
+
+					if ra > 0.0 or rb > 0.0 then
+						current.edge_vis[s] = true
+						local rmax = (ra >= rb) and ra or rb
+						local scale_s = rmax / R_MAX
+						local p = rb / (ra + rb)
+						local k = clamp_num(math.floor(p * EDGE_SEG_N + 0.5), 0, EDGE_SEG_N)
+						local t_local = clamp_num(math.floor(scale_s * 900.0 + 0.5), 5, 895)
+						current.edge_ms[s] = k * 1000 + t_local
+					else
+						current.edge_vis[s] = false
+					end
+				end
+			end
+
+			on_every_frame = function()
+				local now_aligned = math.floor(main_state.time() / 1000) * 1000
+				if current.active_color >= 1 and current.active_color <= 10 then
+					safe_set_timer(TIMER_EDGE_COLOR, now_aligned, current.color_ms)
+				end
+				for v = 1, 10 do
+					if current.dot_vis[v] then
+						safe_set_timer(TIMER_DOT[v], now_aligned, current.dot_ms[v])
+					end
+				end
+				for s = 1, 10 do
+					if not use_wire and current.tri_case[s] ~= 0 then
+						safe_set_timer(TIMER_TRI_Q[s], now_aligned, current.tri_q_ms[s])
+						safe_set_timer(TIMER_TRI_S[s], now_aligned, current.tri_s_ms[s])
+					end
+					if current.edge_vis[s] then
+						safe_set_timer(TIMER_EDGE[s], now_aligned, current.edge_ms[s])
+					end
+				end
+			end
+
+			on_selection_updated = function()
+				local prev_tier = current.display_tier
+				local prev_step = current.display_step
+				if not current.found then
+					current.dominant = 0
+					current.max_v = 0
+					anim.color_from = current.color_pos
+					anim.color_diff = 0
+				else
+					local max_v = 0
+					local dom = 0
+					for _, ax_idx in ipairs(OCT_DOMINANT_ORDER) do
+						local v = current.values[ax_idx]
+						if v > max_v then
+							max_v = v
+							dom = ax_idx
+						end
+					end
+					current.dominant = dom
+					current.max_v = max_v
+
+					local to_pos = HUE_POS[dom] or 1
+					if current.color_pos == 0 then
+						anim.color_from = to_pos
+						anim.color_diff = 0
+						current.color_pos = to_pos
+						sync_color_state(dom)
+					else
+						local diff = to_pos - current.color_pos
+						if diff > HUE_HALF then
+							diff = diff - HUE_N
+						elseif diff < -HUE_HALF then
+							diff = diff + HUE_N
+						end
+						anim.color_from = current.color_pos
+						anim.color_diff = diff
+					end
+				end
+
+				local tier, step, max_r = resolve_zoom(current.found, current.max_v)
+				current.zoom_tier = tier
+				current.zoom_step = step
+				current.max_r = max_r
+
+				anim.tier_from = current.has_prev and prev_tier or tier
+				anim.step_from = current.has_prev and prev_step or step
+				anim.step_to = step
+				current.has_prev = true
+
+				if not use_anim or anim.tier_from == tier or tier == 1 or anim.tier_from >= 2 then
+					current.display_tier = tier
+				else
+					current.display_tier = 1
+				end
+				if not use_anim then
+					current.display_step = step
+				else
+					current.display_step = anim.step_from
+				end
+			end
+
+			on_frame_tick = function(ease, t, finished)
+				if finished then
+					current.display_step = anim.step_to
+					current.display_tier = current.zoom_tier
+				else
+					current.display_step = anim.step_from + (anim.step_to - anim.step_from) * ease
+				end
+				update_geometry_from_display(not finished)
+				if finished and not current.found then
+					sync_color_state(0)
+					current.color_pos = 0
+					return
+				end
+				if anim.color_from > 0 then
+					if finished and current.found and current.dominant > 0 then
+						current.color_pos = HUE_POS[current.dominant] or 1
+						sync_color_state(current.dominant)
+					else
+						local cur_pos = anim.color_from + anim.color_diff * t
+						local norm_pos = ((cur_pos - 1.0) % HUE_N) + 1.0
+						current.color_pos = norm_pos
+						local rounded = math.floor(norm_pos + 0.5)
+						local wheel_idx = ((rounded - 1) % HUE_N) + 1
+						local disp_c = HUE_WHEEL[wheel_idx]
+						if disp_c ~= current.active_color then
+							sync_color_state(disp_c)
+						end
+					end
+				end
+			end
+
+			parts.customTimers = {
+				{id = TIMER_EDGE_COLOR},
+			}
+			for s = 1, 10 do
+				if not use_wire then
+					table.insert(parts.customTimers, {id = TIMER_TRI_Q[s]})
+					table.insert(parts.customTimers, {id = TIMER_TRI_S[s]})
+				end
+				table.insert(parts.customTimers, {id = TIMER_EDGE[s]})
+				table.insert(parts.customTimers, {id = TIMER_DOT[s]})
+			end
+			table.insert(parts.customTimers, {id = TIMER_RADAR, timer = update_radar_selection})
+
+			parts.source = {
+				{id = "default-chart-oct-bg",         path = "customize/advanced/bms-radar/assets/oct_bg.png"},
+				{id = "default-chart-oct-bg-mid",     path = "customize/advanced/bms-radar/assets/oct_bg_mid.png"},
+				{id = "default-chart-oct-bg-low",     path = "customize/advanced/bms-radar/assets/oct_bg_low.png"},
+				{id = "default-chart-oct-bg-min",     path = "customize/advanced/bms-radar/assets/oct_bg_min.png"},
+				{id = "default-chart-oct-fg",         path = "customize/advanced/bms-radar/assets/oct_fg.png"},
+				{id = "default-chart-oct-title",      path = "customize/advanced/bms-radar/assets/oct_title.png"},
+				{id = "default-chart-oct-est-label",  path = "customize/advanced/bms-radar/assets/oct_est_label.png"},
+				{id = "default-chart-oct-scale-high", path = "customize/advanced/bms-radar/assets/oct_scale_high.png"},
+				{id = "default-chart-oct-scale-mid",  path = "customize/advanced/bms-radar/assets/oct_scale_mid.png"},
+				{id = "default-chart-oct-scale-low",  path = "customize/advanced/bms-radar/assets/oct_scale_low.png"},
+				{id = "default-chart-oct-scale-min",  path = "customize/advanced/bms-radar/assets/oct_scale_min.png"},
+				{id = "default-chart-oct-star",       path = "customize/advanced/bms-radar/assets/oct_star.png"},
+				{id = "default-chart-oct-edge",       path = "customize/advanced/bms-radar/assets/oct_edge.png"},
+				{id = "default-chart-oct-dot",        path = "customize/advanced/bms-radar/assets/oct_dot.png"},
+			}
+			if not use_wire then
+				table.insert(parts.source, {id = "default-chart-oct-tri-a", path = "customize/advanced/bms-radar/assets/oct_tri_a.png"})
+				table.insert(parts.source, {id = "default-chart-oct-tri-b", path = "customize/advanced/bms-radar/assets/oct_tri_b.png"})
+			end
+			if use_lite then
+				table.insert(parts.source, {id = "default-chart-oct-num", path = "customize/advanced/default_chart/num.png"})
+			end
+			parts.image = {
+				{id = "default_chart_oct_bg",         src = "default-chart-oct-bg",         x = 0, y = 0, w = -1, h = -1},
+				{id = "default_chart_oct_bg_mid",     src = "default-chart-oct-bg-mid",     x = 0, y = 0, w = -1, h = -1},
+				{id = "default_chart_oct_bg_low",     src = "default-chart-oct-bg-low",     x = 0, y = 0, w = -1, h = -1},
+				{id = "default_chart_oct_bg_min",     src = "default-chart-oct-bg-min",     x = 0, y = 0, w = -1, h = -1},
+				{id = "default_chart_oct_fg",         src = "default-chart-oct-fg",         x = 0, y = 0, w = -1, h = -1},
+				{id = "default_chart_oct_title",      src = "default-chart-oct-title",      x = 0, y = 0, w = -1, h = -1},
+				{id = "default_chart_oct_est_label",  src = "default-chart-oct-est-label",  x = 0, y = 0, w = -1, h = -1},
+				{id = "default_chart_oct_scale_high", src = "default-chart-oct-scale-high", x = 0, y = 0, w = -1, h = -1},
+				{id = "default_chart_oct_scale_mid",  src = "default-chart-oct-scale-mid",  x = 0, y = 0, w = -1, h = -1},
+				{id = "default_chart_oct_scale_low",  src = "default-chart-oct-scale-low",  x = 0, y = 0, w = -1, h = -1},
+				{id = "default_chart_oct_scale_min",  src = "default-chart-oct-scale-min",  x = 0, y = 0, w = -1, h = -1},
+				{id = "default_chart_oct_star",       src = "default-chart-oct-star",       x = 0, y = 0, w = -1, h = -1},
+				{id = "default_chart_oct_edge",       src = "default-chart-oct-edge",       x = 0, y = 0, w = 16, h = 60, divx = 1, divy = 10, cycle = 10000, timer = TIMER_EDGE_COLOR},
+				{id = "default_chart_oct_dot",        src = "default-chart-oct-dot",        x = 0, y = 0, w = 8,  h = 80, divx = 1, divy = 10, cycle = 10000, timer = TIMER_EDGE_COLOR},
+			}
+			if not use_wire then
+				for s = 1, 10 do
+					table.insert(parts.image, {
+						id = "default_chart_oct_tri_a_" .. (s - 1),
+						src = "default-chart-oct-tri-a",
+						x = 0, y = 0, w = 2944, h = 960,
+						divx = 16, divy = 8, cycle = 128000, timer = TIMER_TRI_Q[s],
+					})
+					table.insert(parts.image, {
+						id = "default_chart_oct_tri_b_" .. (s - 1),
+						src = "default-chart-oct-tri-b",
+						x = 0, y = 0, w = 2944, h = 960,
+						divx = 16, divy = 8, cycle = 128000, timer = TIMER_TRI_Q[s],
+					})
+				end
+			end
+
+			parts.value = {}
+			parts.text = {}
+			parts.destination = {
+				{id = "default_chart_oct_bg",     op = {2}, draw = function() return current.display_tier == 1 end, dst = {{x = parts_position.x, y = parts_position.y, w = 417, h = 224}}},
+				{id = "default_chart_oct_bg_mid", op = {2}, draw = function() return current.display_tier == 2 end, dst = {{x = parts_position.x, y = parts_position.y, w = 417, h = 224}}},
+				{id = "default_chart_oct_bg_low", op = {2}, draw = function() return current.display_tier == 3 end, dst = {{x = parts_position.x, y = parts_position.y, w = 417, h = 224}}},
+				{id = "default_chart_oct_bg_min", op = {2}, draw = function() return current.display_tier == 4 end, dst = {{x = parts_position.x, y = parts_position.y, w = 417, h = 224}}},
+			}
+
+			-- Layer 1: Continuous polygon fill (skipped completely in ultra-light wireframe mode)
+			if not use_wire then
+				for s = 1, 10 do
+				local img_a_id = "default_chart_oct_tri_a_" .. (s - 1)
+				local img_b_id = "default_chart_oct_tri_b_" .. (s - 1)
+				local alpha_a = VERTEX_ALPHA_DEG[s]
+				local alpha_b = VERTEX_ALPHA_DEG[(s % 10) + 1]
+				local t_s = TIMER_TRI_S[s]
+				if use_lite then
+					-- Lightweight mode: single uniform cyan fill (20 objects total instead of 200)
+					local kf_a0 = {time = 0, x = CENTER_X, y = CENTER_Y, w = 0, h = 0, angle = alpha_a, r = 95, g = 205, b = 255}
+					local kf_b0 = {time = 0, x = CENTER_X, y = CENTER_Y, w = 0, h = 0, angle = alpha_b, r = 95, g = 205, b = 255}
+					local draw_a = function() return current.is_song and current.active_color > 0 and current.tri_case[s] == 1 end
+					local draw_b = function() return current.is_song and current.active_color > 0 and current.tri_case[s] == 2 end
+					table.insert(parts.destination, {
+						id = img_a_id,
+						timer = t_s,
+						center = 7,
+						loop = 10000,
+						filter = 0,
+						draw = draw_a,
+						dst = {kf_a0, {time = 10000, y = CENTER_Y - TRI_H, w = TRI_W, h = TRI_H}},
+					})
+					table.insert(parts.destination, {
+						id = img_b_id,
+						timer = t_s,
+						center = 1,
+						loop = 10000,
+						filter = 0,
+						draw = draw_b,
+						dst = {kf_b0, {time = 10000, w = TRI_W, h = TRI_H}},
+					})
+				else
+					for c = 1, #RADAR_AXES do
+						local ax = RADAR_AXES[c]
+						local kf_a0 = {time = 0, x = CENTER_X, y = CENTER_Y, w = 0, h = 0, angle = alpha_a}
+						local kf_b0 = {time = 0, x = CENTER_X, y = CENTER_Y, w = 0, h = 0, angle = alpha_b}
+						if ax.r ~= 255 then kf_a0.r = ax.r; kf_b0.r = ax.r end
+						if ax.g ~= 255 then kf_a0.g = ax.g; kf_b0.g = ax.g end
+						if ax.b ~= 255 then kf_a0.b = ax.b; kf_b0.b = ax.b end
+						local draw_a = function() return current.is_song and current.active_color == c and current.tri_case[s] == 1 end
+						local draw_b = function() return current.is_song and current.active_color == c and current.tri_case[s] == 2 end
+						table.insert(parts.destination, {
+							id = img_a_id,
+							timer = t_s,
+							center = 7,
+							loop = 10000,
+							filter = 1,
+							draw = draw_a,
+							dst = {kf_a0, {time = 10000, y = CENTER_Y - TRI_H, w = TRI_W, h = TRI_H}},
+						})
+						table.insert(parts.destination, {
+							id = img_b_id,
+							timer = t_s,
+							center = 1,
+							loop = 10000,
+							filter = 1,
+							draw = draw_b,
+							dst = {kf_b0, {time = 10000, w = TRI_W, h = TRI_H}},
+						})
+					end
+				end
+			end
+			end
+
+			-- Layer 2: Continuous outer edges (equal-ratio segments x linear radius scaling, midpoint pivot)
+			for s = 1, 10 do
+				local nb = (s % 10) + 1
+				local alpha_a = VERTEX_ALPHA_DEG[s]
+				local ux_a = VERTEX_UX[s]
+				local uy_a = VERTEX_UY[s]
+				local ux_b = VERTEX_UX[nb]
+				local uy_b = VERTEX_UY[nb]
+				local t_e = TIMER_EDGE[s]
+				local dst_edge = {}
+				for k = 0, EDGE_SEG_N do
+					local p = k / EDGE_SEG_N
+					local ra_u = 1.0 - p
+					local rb_u = p
+					local m = (ra_u >= rb_u) and ra_u or rb_u
+					local ra_max = R_MAX * (ra_u / m)
+					local rb_max = R_MAX * (rb_u / m)
+					local ax_max = CENTER_X + ra_max * ux_a
+					local ay_max = CENTER_Y + ra_max * uy_a
+					local bx_max = CENTER_X + rb_max * ux_b
+					local by_max = CENTER_Y + rb_max * uy_b
+					local mx_max = 0.5 * (ax_max + bx_max)
+					local my_max = 0.5 * (ay_max + by_max)
+					local dx = bx_max - ax_max
+					local dy = by_max - ay_max
+					local w_max = math.floor(math.sqrt(dx * dx + dy * dy) + 0.5)
+					local delta_deg = atan2_deg(rb_u * SIN36, ra_u - rb_u * COS36)
+					local edge_angle = math.floor(alpha_a - 180 + delta_deg + 0.5)
+					table.insert(dst_edge, {time = k * 1000, x = CENTER_X, y = CENTER_Y - 3, w = 0, h = 6, angle = edge_angle})
+					table.insert(dst_edge, {time = k * 1000 + 900, x = math.floor(mx_max - w_max * 0.5 + 0.5), y = math.floor(my_max + 0.5) - 3, w = w_max})
+				end
+				table.insert(parts.destination, {
+					id = "default_chart_oct_edge",
+					timer = t_e,
+					center = 5,
+					loop = EDGE_SEG_N * 1000 + 900,
+					filter = 1,
+					draw = function() return current.is_song and current.active_color > 0 and current.edge_vis[s] end,
+					dst = dst_edge,
+				})
+			end
+
+			-- Layer 3: Continuous vertex dots
+			for v = 1, 10 do
+				local ux = VERTEX_UX[v]
+				local uy = VERTEX_UY[v]
+				table.insert(parts.destination, {
+					id = "default_chart_oct_dot",
+					timer = TIMER_DOT[v],
+					loop = 18000,
+					filter = 1,
+					draw = function() return current.is_song and current.active_color > 0 and current.dot_vis[v] end,
+					dst = {
+						{time = 0, x = CENTER_X - 4, y = CENTER_Y - 4, w = 8, h = 8},
+						{time = 18000, x = math.floor(CENTER_X + R_MAX * ux + 0.5) - 4, y = math.floor(CENTER_Y + R_MAX * uy + 0.5) - 4},
+					},
+				})
+			end
+
+			-- Foreground axis labels, top-left title/EST badge, and top-right scale badge above radar polygon
+			table.insert(parts.destination, {id = "default_chart_oct_fg", op = {2}, dst = {{x = parts_position.x, y = parts_position.y, w = 417, h = 224}}})
+			table.insert(parts.destination, {id = "default_chart_oct_title", op = {2}, draw = function() return not current.has_multi and current.est_level == "" end, dst = {{x = parts_position.x + 12, y = parts_position.y + 200, w = 120, h = 20}}})
+			table.insert(parts.destination, {id = "default_chart_oct_scale_high", op = {2}, draw = function() return current.display_tier == 1 end, dst = {{x = parts_position.x + 277, y = parts_position.y + 200, w = 136, h = 20}}})
+			table.insert(parts.destination, {id = "default_chart_oct_scale_mid",  op = {2}, draw = function() return current.display_tier == 2 end, dst = {{x = parts_position.x + 277, y = parts_position.y + 200, w = 136, h = 20}}})
+			table.insert(parts.destination, {id = "default_chart_oct_scale_low",  op = {2}, draw = function() return current.display_tier == 3 end, dst = {{x = parts_position.x + 277, y = parts_position.y + 200, w = 136, h = 20}}})
+			table.insert(parts.destination, {id = "default_chart_oct_scale_min",  op = {2}, draw = function() return current.display_tier == 4 end, dst = {{x = parts_position.x + 277, y = parts_position.y + 200, w = 136, h = 20}}})
+
+			-- Star marks next to highest-value axis(es)
+			for v_idx = 1, 10 do
+				local ax_i = OCT_AXIS_MAP[v_idx]
+				local st = OCT_STAR_SLOTS[v_idx]
+				table.insert(parts.destination, {
+					id = "default_chart_oct_star",
+					op = {2},
+					draw = function() return current.found and current.max_v > 0 and current.values[ax_i] == current.max_v end,
+					dst = {{x = parts_position.x + st.x, y = parts_position.y + st.y, w = 18, h = 18}},
+				})
+			end
+
+			-- Score numbers in foreground:
+			-- In lightweight/wireframe mode, use ultra-fast bitmap SkinNumber (parts.value) instead of TrueType SkinText!
+			local OCT_TEXT_OUTLINE_OFFSETS = use_lite and {} or {
+				{dx = 0, dy = -1, a = 255}, {dx = 0, dy = 1, a = 255},
+				{dx = -1, dy = 0, a = 255}, {dx = 1, dy = 0, a = 255},
+			}
+
+			for v_idx = 1, 10 do
+				local ax_i = OCT_AXIS_MAP[v_idx]
+				local slot = OCT_VAL_SLOTS[v_idx]
+				if use_lite then
+					local num_id = "default_chart_oct_num_" .. ax_i
+					local num_align = (slot.align == 0) and 1 or 0 -- SkinNumber: 0=right, 1=left
+					local num_x = (slot.align == 0) and (parts_position.x + slot.x) or (parts_position.x + slot.x - 27)
+					local num_y = parts_position.y + slot.y + 1
+					table.insert(parts.value, {
+						id = num_id,
+						src = "default-chart-oct-num",
+						x = 0, y = 0, w = 120, h = 16,
+						divx = 10, align = num_align, digit = 3,
+						value = function()
+							return current.val_int[ax_i]
+						end,
+					})
+					table.insert(parts.destination, {
+						id = num_id,
+						op = {2},
+						draw = function() return current.found and not current.val_over200[ax_i] end,
+						dst = {{x = num_x, y = num_y, w = 9, h = 12, r = 235, g = 250, b = 255}},
+					})
+					table.insert(parts.destination, {
+						id = num_id,
+						op = {2},
+						draw = function() return current.found and current.val_over200[ax_i] end,
+						dst = {{x = num_x, y = num_y, w = 9, h = 12, r = 255, g = 195, b = 90}},
+					})
+				else
+					local txt_id = "default_chart_oct_val_" .. ax_i
+					table.insert(parts.text, {
+						id = txt_id,
+						font = "font-default-commonparts-mgenplus-1c-bold",
+						size = 14,
+						align = slot.align,
+						value = function()
+							return current.val_str[ax_i]
+						end,
+					})
+
+					for _, off in ipairs(OCT_TEXT_OUTLINE_OFFSETS) do
+						table.insert(parts.destination, {
+							id = txt_id,
+							op = {2},
+							dst = {{x = parts_position.x + slot.x + off.dx, y = parts_position.y + slot.y + off.dy, w = 46, h = 15, r = 0, g = 0, b = 0, a = off.a}},
+						})
+					end
+
+					table.insert(parts.destination, {
+						id = txt_id,
+						op = {2},
+						draw = function() return not current.val_over200[ax_i] end,
+						dst = {{x = parts_position.x + slot.x, y = parts_position.y + slot.y, w = 46, h = 15, r = 235, g = 250, b = 255}},
+					})
+					table.insert(parts.destination, {
+						id = txt_id,
+						op = {2},
+						draw = function() return current.val_over200[ax_i] end,
+						dst = {{x = parts_position.x + slot.x, y = parts_position.y + slot.y, w = 46, h = 15, r = 255, g = 195, b = 90}},
+					})
+				end
+			end
+
+			-- Estimated difficulty source name badge in top-left corner when any estimate is shown
+			table.insert(parts.text, {
+				id = "default_chart_oct_est_src",
+				font = "font-default-commonparts-mgenplus-1c-bold",
+				size = 13,
+				align = 0,
+				value = function()
+					return est_source_label
+				end,
+			})
+			local est_src_draw = function() return est_source_label ~= "" and (current.has_multi or current.est_level ~= "") end
+			local OCT_EST_SRC_OUTLINE = OCT_TEXT_OUTLINE_OFFSETS
+			for _, off in ipairs(OCT_EST_SRC_OUTLINE) do
+				table.insert(parts.destination, {
+					id = "default_chart_oct_est_src",
+					op = {2},
+					draw = est_src_draw,
+					dst = {{x = parts_position.x + 14 + off.dx, y = parts_position.y + 203 + off.dy, w = 140, h = 15, r = 0, g = 0, b = 0, a = 255}},
+				})
+			end
+			table.insert(parts.destination, {
+				id = "default_chart_oct_est_src",
+				op = {2},
+				draw = est_src_draw,
+				dst = {{x = parts_position.x + 14, y = parts_position.y + 203, w = 140, h = 15, r = 180, g = 235, b = 255}},
+			})
+
+			-- Large BMS-IR estimated difficulty readout in top-left corner when available
+			table.insert(parts.text, {
+				id = "default_chart_oct_est_val",
+				font = "font-default-commonparts-mgenplus-1c-bold",
+				size = 22,
+				align = 0,
+				value = function()
+					return current.est_level
+				end,
+			})
+			local est_single_draw = function() return not current.has_multi and current.est_level ~= "" end
+			local OCT_EST_OUTLINE_OFFSETS = OCT_TEXT_OUTLINE_OFFSETS
+			for _, off in ipairs(OCT_EST_OUTLINE_OFFSETS) do
+				table.insert(parts.destination, {
+					id = "default_chart_oct_est_val",
+					op = {2},
+					draw = est_single_draw,
+					dst = {{x = parts_position.x + 14 + off.dx, y = parts_position.y + 177 + off.dy, w = 160, h = 24, r = 0, g = 0, b = 0, a = off.a}},
+				})
+			end
+			table.insert(parts.destination, {
+				id = "default_chart_oct_est_val",
+				op = {2},
+				draw = est_single_draw,
+				dst = {{x = parts_position.x + 14, y = parts_position.y + 177, w = 160, h = 24, r = 255, g = 240, b = 120}},
+			})
+
+			-- 3-row EASY(green) / NORMAL(blue) / HARD(red) estimated difficulty readout for komasan/walkure tables
+			local OCT_MULTI_EST_SPECS = {
+				{id = "default_chart_oct_est_easy",   y = 183, r = 120, g = 255, b = 135, get = function() return current.est_easy end},
+				{id = "default_chart_oct_est_normal", y = 164, r = 110, g = 205, b = 255, get = function() return current.est_normal end},
+				{id = "default_chart_oct_est_hard",   y = 145, r = 255, g = 115, b = 115, get = function() return current.est_hard end},
+			}
+			local OCT_MULTI_OUTLINE = OCT_TEXT_OUTLINE_OFFSETS
+			for _, sp in ipairs(OCT_MULTI_EST_SPECS) do
+				table.insert(parts.text, {
+					id = sp.id,
+					font = "font-default-commonparts-mgenplus-1c-bold",
+					size = 20,
+					align = 0,
+					value = sp.get,
+				})
+				local draw_fn = function() return current.has_multi and sp.get() ~= "" end
+				for _, off in ipairs(OCT_MULTI_OUTLINE) do
+					table.insert(parts.destination, {
+						id = sp.id,
+						op = {2},
+						draw = draw_fn,
+						dst = {{x = parts_position.x + 14 + off.dx, y = parts_position.y + sp.y + off.dy, w = 146, h = 22, r = 0, g = 0, b = 0, a = 255}},
+					})
+				end
+				table.insert(parts.destination, {
+					id = sp.id,
+					op = {2},
+					draw = draw_fn,
+					dst = {{x = parts_position.x + 14, y = parts_position.y + sp.y, w = 146, h = 22, r = sp.r, g = sp.g, b = sp.b}},
+				})
+			end
+
+			-- Chart TOTAL / NOTES ratio (T/N) readout in bottom-left corner (cached on selection change)
+			table.insert(parts.text, {
+				id = "default_chart_oct_tn_val",
+				font = "font-default-commonparts-mgenplus-1c-bold",
+				size = 15,
+				align = 0,
+				value = function() return current.tn_str end,
+			})
+			local tn_draw = function() return current.tn_str ~= "" end
+			for _, off in ipairs(OCT_MULTI_OUTLINE) do
+				table.insert(parts.destination, {
+					id = "default_chart_oct_tn_val",
+					op = {2},
+					draw = tn_draw,
+					dst = {{x = parts_position.x + 12 + off.dx, y = parts_position.y + 8 + off.dy, w = 130, h = 18, r = 0, g = 0, b = 0, a = 255}},
+				})
+			end
+			table.insert(parts.destination, {
+				id = "default_chart_oct_tn_val",
+				op = {2},
+				draw = tn_draw,
+				dst = {{x = parts_position.x + 12, y = parts_position.y + 8, w = 130, h = 18, r = 215, g = 240, b = 255}},
+			})
+		end
+
+	end
+
+	return parts	
+end
+
+return {
+	parts = parts,
+	load_chart = load_chart,
+}

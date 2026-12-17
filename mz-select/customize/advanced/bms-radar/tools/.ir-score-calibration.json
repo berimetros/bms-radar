@@ -1,0 +1,1363 @@
+{
+  "source": "Bokutachi IR (boku.tachi.ac)",
+  "generatedAt": "2026-12-16T06:57:06.153Z",
+  "anchorAxis": "notes",
+  "anchorRate": 88.89,
+  "scoreRefRateByAxis": {
+    "notes": 88.89,
+    "peak": 89.15,
+    "axis": 87.3,
+    "delay": 84.53,
+    "scratch": 78.01,
+    "gimmick": 85.42,
+    "ln": 85.3,
+    "jack": 83.19,
+    "gachi": 89.01,
+    "chord": 93.94
+  },
+  "axes": {
+    "notes": {
+      "label": "物量",
+      "sampleCount": 12,
+      "tried": 13,
+      "medPct": 89.16,
+      "p75Pct": 92.8,
+      "p90Pct": 95.79,
+      "samples": [
+        {
+          "title": "L9",
+          "est": 16.23,
+          "radarVal": 174,
+          "chartID": "C19d35e1af46ea9b5763",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 88.3,
+          "p75Pct": 92.02,
+          "p90Pct": 95.25
+        },
+        {
+          "title": "Endymion [Selene]",
+          "est": 17.4,
+          "radarVal": 177,
+          "chartID": "C19d35e17a0e3b69bbbd",
+          "totalPlayers": 100,
+          "clearedPlayers": 98,
+          "medPct": 90.02,
+          "p75Pct": 93.58,
+          "p90Pct": 96.62
+        },
+        {
+          "title": "SIREN OF DAWN(MANIAC)",
+          "est": 18.45,
+          "radarVal": 213,
+          "chartID": "C19d35e203f0c58e6c1e",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 91.47,
+          "p75Pct": 94.17,
+          "p90Pct": 96.83
+        },
+        {
+          "title": "Time files[EX]",
+          "est": 16.8,
+          "radarVal": 263,
+          "chartID": "C19d35e21aa189aab8a9",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 90.8,
+          "p75Pct": 93.8,
+          "p90Pct": 96.33
+        },
+        {
+          "title": "Heterochromia Iridis[HARDEST]",
+          "est": 18.16,
+          "radarVal": 215,
+          "chartID": "C19d35e19c7ea1de40f9",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 87.38,
+          "p75Pct": 90.78,
+          "p90Pct": 94.12
+        },
+        {
+          "title": "★SweeT DiscoverY★ (MANIAQ)",
+          "est": 18.32,
+          "radarVal": 199,
+          "chartID": "C19d35e233636e66c552",
+          "totalPlayers": 100,
+          "clearedPlayers": 92,
+          "medPct": 87.68,
+          "p75Pct": 90.29,
+          "p90Pct": 92.72
+        },
+        {
+          "title": "Empress of Raizze [QUANDARY7]",
+          "est": 18.55,
+          "radarVal": 245,
+          "chartID": "C19d35e177f364178971",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 85.17,
+          "p75Pct": 89.82,
+          "p90Pct": 91.64
+        },
+        {
+          "title": "HAPPY☆LUCKY☆BABY [SP AMETHER-A]",
+          "est": 16.35,
+          "radarVal": 249,
+          "chartID": "C19d35e27cfd73fb1eea",
+          "totalPlayers": 100,
+          "clearedPlayers": 97,
+          "medPct": 91.76,
+          "p75Pct": 94.68,
+          "p90Pct": 96.89
+        },
+        {
+          "title": "A D D i c T i O N 4 5 0 0 0 0 0[INFERNO]",
+          "est": 16.89,
+          "radarVal": 259,
+          "chartID": "C19d35e12c77cb0343b9",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 92.59,
+          "p75Pct": 95.15,
+          "p90Pct": 96.98
+        },
+        {
+          "title": "人形裁判　～ 人の形弄びし少女 -3rd stage-",
+          "est": 16.55,
+          "radarVal": 228,
+          "chartID": "C19d35e1cddf60cdfc97",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 87.9,
+          "p75Pct": 90.56,
+          "p90Pct": 93.1
+        },
+        {
+          "title": "Ruriko FINAL (LUNATIC)",
+          "est": 19.97,
+          "radarVal": 244,
+          "chartID": "C19d35e1f9f3ff00a7f0",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 87.51,
+          "p75Pct": 90.09,
+          "p90Pct": 92.47
+        },
+        {
+          "title": "Last! Least! Regrets!!(GOD)",
+          "est": 16.29,
+          "radarVal": 245,
+          "chartID": "C19d35e1b3971d1aa18a",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 94.49,
+          "p75Pct": 96.55,
+          "p90Pct": 98.36
+        }
+      ]
+    },
+    "peak": {
+      "label": "瞬間密度",
+      "sampleCount": 12,
+      "tried": 14,
+      "medPct": 90.03,
+      "p75Pct": 92.45,
+      "p90Pct": 94.59,
+      "samples": [
+        {
+          "title": "Milly Barll",
+          "est": 17.83,
+          "radarVal": 311,
+          "chartID": "C19d35e1c738b1523d7d",
+          "totalPlayers": 100,
+          "clearedPlayers": 92,
+          "medPct": 86.64,
+          "p75Pct": 90.67,
+          "p90Pct": 94.35
+        },
+        {
+          "title": "弦月の猫 [EX]",
+          "est": 18.72,
+          "radarVal": 339,
+          "chartID": "C19d35e25d4348ae6fb4",
+          "totalPlayers": 100,
+          "clearedPlayers": 95,
+          "medPct": 89.93,
+          "p75Pct": 92.42,
+          "p90Pct": 94.54
+        },
+        {
+          "title": "far in the blue sky... [29Another]",
+          "est": 17.39,
+          "radarVal": 245,
+          "chartID": "C19d35e182787be1f755",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 92.18,
+          "p75Pct": 94.97,
+          "p90Pct": 96.62
+        },
+        {
+          "title": "Dreadnought [Fragarach]",
+          "est": 17.74,
+          "radarVal": 237,
+          "chartID": "C19d35e17165cccade94",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 89.47,
+          "p75Pct": 91.99,
+          "p90Pct": 94.05
+        },
+        {
+          "title": "Sicilian Kiss (dead end mix)",
+          "est": 18.36,
+          "radarVal": 223,
+          "chartID": "C19d35e202b416e2e81b",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 91.69,
+          "p75Pct": 94.83,
+          "p90Pct": 96.37
+        },
+        {
+          "title": "Inherited World [INSANE]",
+          "est": 18.03,
+          "radarVal": 204,
+          "chartID": "C19d35e1a490e199eaf7",
+          "totalPlayers": 100,
+          "clearedPlayers": 96,
+          "medPct": 88.92,
+          "p75Pct": 91.35,
+          "p90Pct": 94.44
+        },
+        {
+          "title": "Lamir(KF7)",
+          "est": 18.54,
+          "radarVal": 281,
+          "chartID": "C19d35e1b1ac88610667",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 90.12,
+          "p75Pct": 92.83,
+          "p90Pct": 95.53
+        },
+        {
+          "title": "The Destructive Genesis -ALITHER-",
+          "est": 18.6,
+          "radarVal": 261,
+          "chartID": "C19d35e2151c5ff15b97",
+          "totalPlayers": 100,
+          "clearedPlayers": 98,
+          "medPct": 90.17,
+          "p75Pct": 93.57,
+          "p90Pct": 95.99
+        },
+        {
+          "title": "dimension block ＾＾",
+          "est": 18.65,
+          "radarVal": 263,
+          "chartID": "C19d35e16d64f122508b",
+          "totalPlayers": 100,
+          "clearedPlayers": 95,
+          "medPct": 87.35,
+          "p75Pct": 89.52,
+          "p90Pct": 91.7
+        },
+        {
+          "title": "Ereshkigal(FOOLISH)",
+          "est": 18.23,
+          "radarVal": 253,
+          "chartID": "C19d35e17baff11835fd",
+          "totalPlayers": 100,
+          "clearedPlayers": 94,
+          "medPct": 90.54,
+          "p75Pct": 92.95,
+          "p90Pct": 94.8
+        },
+        {
+          "title": "アズール <鬼畜>",
+          "est": 15.07,
+          "radarVal": 202,
+          "chartID": "C19d35e23da74e4bbc05",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 89.1,
+          "p75Pct": 90.96,
+          "p90Pct": 93.89
+        },
+        {
+          "title": "ERIS [BIFROST]",
+          "est": 17.54,
+          "radarVal": 229,
+          "chartID": "C19d35e17c03b129cd37",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 90.16,
+          "p75Pct": 92.49,
+          "p90Pct": 94.65
+        }
+      ]
+    },
+    "axis": {
+      "label": "軸",
+      "sampleCount": 12,
+      "tried": 12,
+      "medPct": 87.97,
+      "p75Pct": 90.8,
+      "p90Pct": 93.66,
+      "samples": [
+        {
+          "title": "I do all may star Live 4 U",
+          "est": 21.35,
+          "radarVal": 226,
+          "chartID": "C19d35e1a07faf25f07a",
+          "totalPlayers": 66,
+          "clearedPlayers": 40,
+          "medPct": 81.1,
+          "p75Pct": 88.8,
+          "p90Pct": 91.42
+        },
+        {
+          "title": "5.1.1(ReMix)[GoD]",
+          "est": 18.18,
+          "radarVal": 280,
+          "chartID": "C19d35e12a8d9283a7a4",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 88.73,
+          "p75Pct": 93.21,
+          "p90Pct": 95.25
+        },
+        {
+          "title": "going on -spring wind- [29Another]",
+          "est": 18.04,
+          "radarVal": 230,
+          "chartID": "C19d35e193627c20f589",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 88.72,
+          "p75Pct": 91.19,
+          "p90Pct": 94.31
+        },
+        {
+          "title": "G e n g a o z o [29Another]",
+          "est": 16.01,
+          "radarVal": 246,
+          "chartID": "C19d35e18eaed80469b9",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 91.31,
+          "p75Pct": 94.29,
+          "p90Pct": 95.92
+        },
+        {
+          "title": "Angel dust [7key//Maniac+]",
+          "est": 18.25,
+          "radarVal": 270,
+          "chartID": "C19d35e138549dd72648",
+          "totalPlayers": 100,
+          "clearedPlayers": 97,
+          "medPct": 91.37,
+          "p75Pct": 93.67,
+          "p90Pct": 96.04
+        },
+        {
+          "title": "flowers",
+          "est": 17.58,
+          "radarVal": 258,
+          "chartID": "C19d35e18764bdbbf964",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 90.3,
+          "p75Pct": 93.79,
+          "p90Pct": 95.28
+        },
+        {
+          "title": "N - flat waves -",
+          "est": 18.22,
+          "radarVal": 240,
+          "chartID": "C19d35e1d3d6c2daf575",
+          "totalPlayers": 100,
+          "clearedPlayers": 98,
+          "medPct": 87.6,
+          "p75Pct": 89.65,
+          "p90Pct": 92.01
+        },
+        {
+          "title": "gravitronicⅡ",
+          "est": 16.84,
+          "radarVal": 277,
+          "chartID": "C19d35e19529ddc9c1ae",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 85.14,
+          "p75Pct": 90.07,
+          "p90Pct": 92.58
+        },
+        {
+          "title": "Wild Clown(7key-SA)",
+          "est": 21.07,
+          "radarVal": 298,
+          "chartID": "C19d35e229ec985ba388",
+          "totalPlayers": 100,
+          "clearedPlayers": 97,
+          "medPct": 81.57,
+          "p75Pct": 85.71,
+          "p90Pct": 89.15
+        },
+        {
+          "title": "Extreme Z4 (Aggressive HC mix) [yumether]",
+          "est": 18.47,
+          "radarVal": 251,
+          "chartID": "C19d35e1805f2900f263",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 88.34,
+          "p75Pct": 92.1,
+          "p90Pct": 94.68
+        },
+        {
+          "title": "JUNGLEFEVER (Kattobi Remix) [BIOGORILLA7]",
+          "est": 18.11,
+          "radarVal": 199,
+          "chartID": "C19d35e1aa1a43d3b56a",
+          "totalPlayers": 100,
+          "clearedPlayers": 93,
+          "medPct": 86.01,
+          "p75Pct": 90.34,
+          "p90Pct": 92.88
+        },
+        {
+          "title": "LivedaM(death)",
+          "est": 18.16,
+          "radarVal": 216,
+          "chartID": "C19d35e1b958ef956303",
+          "totalPlayers": 100,
+          "clearedPlayers": 98,
+          "medPct": 87.41,
+          "p75Pct": 90.41,
+          "p90Pct": 93
+        }
+      ]
+    },
+    "delay": {
+      "label": "ディレイ",
+      "sampleCount": 12,
+      "tried": 12,
+      "medPct": 85,
+      "p75Pct": 88.23,
+      "p90Pct": 90.88,
+      "samples": [
+        {
+          "title": "Trinity [DELAYMASTER]",
+          "est": 16.13,
+          "radarVal": 338,
+          "chartID": "C19d35e21e4d6174d6bc",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 84.5,
+          "p75Pct": 87.62,
+          "p90Pct": 90.49
+        },
+        {
+          "title": "End Time -to the death-",
+          "est": 18.03,
+          "radarVal": 397,
+          "chartID": "C19d35e178dc2d5e085f",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 84.72,
+          "p75Pct": 87.26,
+          "p90Pct": 89.32
+        },
+        {
+          "title": "運命論 [Atropos]",
+          "est": 16.09,
+          "radarVal": 273,
+          "chartID": "C19d35e276300e68b300",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 88.44,
+          "p75Pct": 90.75,
+          "p90Pct": 92.99
+        },
+        {
+          "title": "ETERNAL DRAIN(ETERNAL DELAYMASTER)",
+          "est": 21.16,
+          "radarVal": 382,
+          "chartID": "C19d35e17cb7156149e3",
+          "totalPlayers": 100,
+          "clearedPlayers": 96,
+          "medPct": 84.55,
+          "p75Pct": 87.55,
+          "p90Pct": 91.34
+        },
+        {
+          "title": "Moon-gate[DELAYMASTER]",
+          "est": 19.02,
+          "radarVal": 343,
+          "chartID": "C19d35e1c9f8ffb8b6aa",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 85.43,
+          "p75Pct": 89.08,
+          "p90Pct": 90.64
+        },
+        {
+          "title": "DIAVOLT Tube [50ボルト]",
+          "est": 18.69,
+          "radarVal": 284,
+          "chartID": "C19d35e16ab097ee5687",
+          "totalPlayers": 51,
+          "clearedPlayers": 23,
+          "medPct": 78.76,
+          "p75Pct": 84.23,
+          "p90Pct": 89.01
+        },
+        {
+          "title": "FIONA [Hi]",
+          "est": 15.84,
+          "radarVal": 300,
+          "chartID": "C19d35e1856466280b20",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 85.27,
+          "p75Pct": 88.74,
+          "p90Pct": 91.11
+        },
+        {
+          "title": "* Crow Solace * [85%]",
+          "est": 17.81,
+          "radarVal": 252,
+          "chartID": "C19d35e27c31cc900855",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 88.76,
+          "p75Pct": 90.16,
+          "p90Pct": 93.39
+        },
+        {
+          "title": "resta del tramonto",
+          "est": 18.2,
+          "radarVal": 222,
+          "chartID": "C19d35e1f4fcccc75d33",
+          "totalPlayers": 100,
+          "clearedPlayers": 96,
+          "medPct": 87.27,
+          "p75Pct": 89.57,
+          "p90Pct": 91.65
+        },
+        {
+          "title": "ひつぎとふたご [7KEY/LUNATIC]",
+          "est": 19.73,
+          "radarVal": 313,
+          "chartID": "C19d35e23ab5815d0553",
+          "totalPlayers": 100,
+          "clearedPlayers": 98,
+          "medPct": 84.66,
+          "p75Pct": 87.73,
+          "p90Pct": 90.18
+        },
+        {
+          "title": "メイドと血の懐中時計[BEGINNER-β]",
+          "est": 17.58,
+          "radarVal": 241,
+          "chartID": "C19d35e24d9664a9ea70",
+          "totalPlayers": 100,
+          "clearedPlayers": 98,
+          "medPct": 88.66,
+          "p75Pct": 91.11,
+          "p90Pct": 93.04
+        },
+        {
+          "title": "G.N. [H]",
+          "est": 18.39,
+          "radarVal": 207,
+          "chartID": "C19d35e18f95ebfd24ee",
+          "totalPlayers": 100,
+          "clearedPlayers": 96,
+          "medPct": 83.98,
+          "p75Pct": 87.52,
+          "p90Pct": 89.84
+        }
+      ]
+    },
+    "scratch": {
+      "label": "スクラッチ",
+      "sampleCount": 12,
+      "tried": 24,
+      "medPct": 77.2,
+      "p75Pct": 82.99,
+      "p90Pct": 88.5,
+      "samples": [
+        {
+          "title": "Gun to Childhead",
+          "est": 18.52,
+          "radarVal": 165,
+          "chartID": "C19d35e196ce5d2b1f19",
+          "totalPlayers": 100,
+          "clearedPlayers": 74,
+          "medPct": 71.56,
+          "p75Pct": 74.76,
+          "p90Pct": 77.23
+        },
+        {
+          "title": "FIRST COMES SCRATCHING [灼熱]",
+          "est": 21.37,
+          "radarVal": 339,
+          "chartID": "C19d35e185c532abd34f",
+          "totalPlayers": 100,
+          "clearedPlayers": 69,
+          "medPct": 72.42,
+          "p75Pct": 75.41,
+          "p90Pct": 81.17
+        },
+        {
+          "title": "Merry Christmas Mr.DO",
+          "est": 15.93,
+          "radarVal": 230,
+          "chartID": "C19d35e1c55cfd9db052",
+          "totalPlayers": 100,
+          "clearedPlayers": 93,
+          "medPct": 74.03,
+          "p75Pct": 79.35,
+          "p90Pct": 84.83
+        },
+        {
+          "title": "スプラッシュコード－０６ [MANIAC7]",
+          "est": 17.03,
+          "radarVal": 218,
+          "chartID": "C19d35e2450bfc1783a9",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 82.82,
+          "p75Pct": 87.04,
+          "p90Pct": 89.38
+        },
+        {
+          "title": "DISCHARGE RUSH [S_EASY]",
+          "est": 22.3,
+          "radarVal": 356,
+          "chartID": "C19d35e16de60831d94f",
+          "totalPlayers": 100,
+          "clearedPlayers": 56,
+          "medPct": 62.81,
+          "p75Pct": 68.5,
+          "p90Pct": 74.55
+        },
+        {
+          "title": "Blacksphere[Black Hole]",
+          "est": 13.6,
+          "radarVal": 286,
+          "chartID": "C19d35e14d9555b87567",
+          "totalPlayers": 100,
+          "clearedPlayers": 98,
+          "medPct": 86,
+          "p75Pct": 89.15,
+          "p90Pct": 91.31
+        },
+        {
+          "title": "D3C3MB3R [DYSTOPIA]",
+          "est": 18.39,
+          "radarVal": 339,
+          "chartID": "C19d35e165cf9124da5d",
+          "totalPlayers": 33,
+          "clearedPlayers": 20,
+          "medPct": 76.8,
+          "p75Pct": 81.89,
+          "p90Pct": 87.61
+        },
+        {
+          "title": "HE is an Energizer(7keys sarather)",
+          "est": 11.68,
+          "radarVal": 148,
+          "chartID": "C19d35e19b35c8a8028f",
+          "totalPlayers": 100,
+          "clearedPlayers": 98,
+          "medPct": 88.45,
+          "p75Pct": 90.91,
+          "p90Pct": 93.55
+        },
+        {
+          "title": "CROSSFIRE [生死流転斬]",
+          "est": 13.64,
+          "radarVal": 256,
+          "chartID": "C19e9fd6985393a86ac9",
+          "totalPlayers": 11,
+          "clearedPlayers": 11,
+          "medPct": 83.95,
+          "p75Pct": 88.45,
+          "p90Pct": 89.97
+        },
+        {
+          "title": "I'll forget you, you'll never forget me.",
+          "est": 10.04,
+          "radarVal": 210,
+          "chartID": "C19d35e1a0e4e67784c7",
+          "totalPlayers": 22,
+          "clearedPlayers": 14,
+          "medPct": 74.54,
+          "p75Pct": 78.6,
+          "p90Pct": 84.94
+        },
+        {
+          "title": "Overjoy ★ OVERDOSE!! [Atharther]",
+          "est": 11.39,
+          "radarVal": 170,
+          "chartID": "C19d35e28c078e008c8a",
+          "totalPlayers": 60,
+          "clearedPlayers": 47,
+          "medPct": 83.55,
+          "p75Pct": 86.47,
+          "p90Pct": 90.32
+        },
+        {
+          "title": "pumpkin man",
+          "est": 10.42,
+          "radarVal": 194,
+          "chartID": "C19d35e1eadd6fb7617f",
+          "totalPlayers": 53,
+          "clearedPlayers": 38,
+          "medPct": 77.6,
+          "p75Pct": 84.09,
+          "p90Pct": 89.94
+        }
+      ]
+    },
+    "gimmick": {
+      "label": "ギミック",
+      "sampleCount": 12,
+      "tried": 19,
+      "medPct": 85.44,
+      "p75Pct": 89.58,
+      "p90Pct": 91.53,
+      "samples": [
+        {
+          "title": "the fifth act",
+          "est": 16.96,
+          "radarVal": 265,
+          "chartID": "C19d35e2158e1285628d",
+          "totalPlayers": 69,
+          "clearedPlayers": 49,
+          "medPct": 80.55,
+          "p75Pct": 83.91,
+          "p90Pct": 86.77
+        },
+        {
+          "title": "Platinum[sANOTHER]",
+          "est": 15.96,
+          "radarVal": 413,
+          "chartID": "C19d35e1e6d32f050836",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 83.29,
+          "p75Pct": 89.11,
+          "p90Pct": 91.1
+        },
+        {
+          "title": "アズアラス [Hell]",
+          "est": 16.77,
+          "radarVal": 352,
+          "chartID": "C19d35e23dbddcc0bd59",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 84.47,
+          "p75Pct": 88.83,
+          "p90Pct": 91.22
+        },
+        {
+          "title": "RISE AGAIN(ANOTHER)",
+          "est": 11.8,
+          "radarVal": 306,
+          "chartID": "C19d35e1f6fd90cc9de4",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 82.46,
+          "p75Pct": 87.27,
+          "p90Pct": 89.96
+        },
+        {
+          "title": "ピアノ観賞曲欠番「神姫」(KF)",
+          "est": 21.19,
+          "radarVal": 399,
+          "chartID": "C19d35e24a9f34560766",
+          "totalPlayers": 100,
+          "clearedPlayers": 96,
+          "medPct": 79.39,
+          "p75Pct": 84.48,
+          "p90Pct": 89.56
+        },
+        {
+          "title": "☆ twinklesky ☆ _16 MANIAQ",
+          "est": 20.43,
+          "radarVal": 379,
+          "chartID": "C19d35e233af3c276f5a",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 86.42,
+          "p75Pct": 90.9,
+          "p90Pct": 94.73
+        },
+        {
+          "title": "L9 -落とし穴 final edition-",
+          "est": 16.95,
+          "radarVal": 357,
+          "chartID": "C19d35e1afb3bfef3ffe",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 87.24,
+          "p75Pct": 90.04,
+          "p90Pct": 91.85
+        },
+        {
+          "title": "AVALON [IIDX]",
+          "est": 16.57,
+          "radarVal": 299,
+          "chartID": "C19d35e13f8f484e33f2",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 90.69,
+          "p75Pct": 93.33,
+          "p90Pct": 96.19
+        },
+        {
+          "title": "%E3%83%96%E3%83%B3%E3%82%BF%E3%83%B3 ～Falling in \"B\" mix～(樹海)",
+          "est": 12.28,
+          "radarVal": 382,
+          "chartID": "C19d35e1267817e88c21",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 88.64,
+          "p75Pct": 91.68,
+          "p90Pct": 94.52
+        },
+        {
+          "title": "High-Priestess[EXTRA]",
+          "est": 16.65,
+          "radarVal": 192,
+          "chartID": "C19d35e19d2ad467b224",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 90.28,
+          "p75Pct": 93.26,
+          "p90Pct": 95.58
+        },
+        {
+          "title": "音弾超人ゴリライザー",
+          "est": 10.07,
+          "radarVal": 415,
+          "chartID": "C19d35e2797e4928046a",
+          "totalPlayers": 46,
+          "clearedPlayers": 41,
+          "medPct": 57.14,
+          "p75Pct": 66.09,
+          "p90Pct": 74.47
+        },
+        {
+          "title": "Alastor [full density]",
+          "est": 22.95,
+          "radarVal": 363,
+          "chartID": "C19d35e132b09d7f3eed",
+          "totalPlayers": 100,
+          "clearedPlayers": 91,
+          "medPct": 86.82,
+          "p75Pct": 91.6,
+          "p90Pct": 94.17
+        }
+      ]
+    },
+    "ln": {
+      "label": "LN",
+      "sampleCount": 12,
+      "tried": 13,
+      "medPct": 85.23,
+      "p75Pct": 89.54,
+      "p90Pct": 92.91,
+      "samples": [
+        {
+          "title": "curtain [curtain]",
+          "est": 20.74,
+          "radarVal": 277,
+          "chartID": "C19d35e16448c38ddb05",
+          "totalPlayers": 96,
+          "clearedPlayers": 44,
+          "medPct": 88.27,
+          "p75Pct": 91.91,
+          "p90Pct": 94.24
+        },
+        {
+          "title": "subconsciousness -LN DAYBREAK-",
+          "est": 15.03,
+          "radarVal": 228,
+          "chartID": "C19d35e20d69b1df19ac",
+          "totalPlayers": 100,
+          "clearedPlayers": 73,
+          "medPct": 82.64,
+          "p75Pct": 86.3,
+          "p90Pct": 89.01
+        },
+        {
+          "title": "ゲルニカの［壁］",
+          "est": 19.59,
+          "radarVal": 235,
+          "chartID": "C19d35e2422e54db88e1",
+          "totalPlayers": 64,
+          "clearedPlayers": 43,
+          "medPct": 86.11,
+          "p75Pct": 91.12,
+          "p90Pct": 93.7
+        },
+        {
+          "title": "紅月夜想　～Scarlet Nocturne～ [ヒサバンアヒ]",
+          "est": 18.07,
+          "radarVal": 244,
+          "chartID": "C19d35e26fcb044e25bb",
+          "totalPlayers": 100,
+          "clearedPlayers": 73,
+          "medPct": 84.36,
+          "p75Pct": 88.81,
+          "p90Pct": 93.64
+        },
+        {
+          "title": "BABYLON [BABYLONG]",
+          "est": 16.53,
+          "radarVal": 286,
+          "chartID": "C19d35e141d5f690eb3f",
+          "totalPlayers": 63,
+          "clearedPlayers": 43,
+          "medPct": 89.9,
+          "p75Pct": 91.8,
+          "p90Pct": 93.4
+        },
+        {
+          "title": "Akasagarbha [Folklore]",
+          "est": 18.42,
+          "radarVal": 291,
+          "chartID": "C19d35e1323b2e609815",
+          "totalPlayers": 100,
+          "clearedPlayers": 70,
+          "medPct": 86.64,
+          "p75Pct": 89.48,
+          "p90Pct": 92.41
+        },
+        {
+          "title": "午後のこいしちゃん [LuNLuN]",
+          "est": 18.34,
+          "radarVal": 223,
+          "chartID": "C19d35e254705ec62d5f",
+          "totalPlayers": 100,
+          "clearedPlayers": 63,
+          "medPct": 89.59,
+          "p75Pct": 93.13,
+          "p90Pct": 96.51
+        },
+        {
+          "title": "aliceblue (Radio Edit) (SP LN-ANOTHER)",
+          "est": 14.77,
+          "radarVal": 217,
+          "chartID": "C19d35e1339cb4443f0b",
+          "totalPlayers": 100,
+          "clearedPlayers": 65,
+          "medPct": 89.62,
+          "p75Pct": 91.93,
+          "p90Pct": 94.33
+        },
+        {
+          "title": "Radiosonde [Finished Scenario]",
+          "est": 16.38,
+          "radarVal": 287,
+          "chartID": "C19d35e1ee754c1184d5",
+          "totalPlayers": 73,
+          "clearedPlayers": 51,
+          "medPct": 83.3,
+          "p75Pct": 89.6,
+          "p90Pct": 92.2
+        },
+        {
+          "title": "Arxisia [7key LN-APPLIED7]",
+          "est": 11.67,
+          "radarVal": 251,
+          "chartID": "C19d35e13d0407144616",
+          "totalPlayers": 46,
+          "clearedPlayers": 32,
+          "medPct": 83.4,
+          "p75Pct": 88.15,
+          "p90Pct": 91.16
+        },
+        {
+          "title": "コスモワンダラー [LN-Wanderer]",
+          "est": 10.07,
+          "radarVal": 310,
+          "chartID": "C19d35e242a3555268b2",
+          "totalPlayers": 64,
+          "clearedPlayers": 46,
+          "medPct": 83.97,
+          "p75Pct": 87.5,
+          "p90Pct": 90.88
+        },
+        {
+          "title": "Debut",
+          "est": 15.02,
+          "radarVal": 219,
+          "chartID": "C19d35e16925eb170448",
+          "totalPlayers": 58,
+          "clearedPlayers": 39,
+          "medPct": 81.02,
+          "p75Pct": 85.1,
+          "p90Pct": 91.35
+        }
+      ]
+    },
+    "jack": {
+      "label": "縦連",
+      "sampleCount": 5,
+      "tried": 30,
+      "medPct": 83.61,
+      "p75Pct": 86.95,
+      "p90Pct": 89.34,
+      "samples": [
+        {
+          "title": "人　身　事　故　で　停　止",
+          "est": 17.64,
+          "radarVal": 316,
+          "chartID": "C19d35e25145c532f813",
+          "totalPlayers": 100,
+          "clearedPlayers": 87,
+          "medPct": 70.52,
+          "p75Pct": 75.81,
+          "p90Pct": 79.74
+        },
+        {
+          "title": "Master of GENOCIDE[MASTER]",
+          "est": 19.22,
+          "radarVal": 359,
+          "chartID": "C19d35e1c2db0f362646",
+          "totalPlayers": 100,
+          "clearedPlayers": 86,
+          "medPct": 83.61,
+          "p75Pct": 86.92,
+          "p90Pct": 89.34
+        },
+        {
+          "title": "squartatrice",
+          "est": 13.28,
+          "radarVal": 220,
+          "chartID": "C19d35e20989ff90fc07",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 88.92,
+          "p75Pct": 91.52,
+          "p90Pct": 93.51
+        },
+        {
+          "title": "ruby",
+          "est": 20.13,
+          "radarVal": 420,
+          "chartID": "C19d35e1f91fe64af4d3",
+          "totalPlayers": 14,
+          "clearedPlayers": 10,
+          "medPct": 85.9,
+          "p75Pct": 88.51,
+          "p90Pct": 91.99
+        },
+        {
+          "title": "メスガキデリバリー [ちょ～はやい]",
+          "est": 10.4,
+          "radarVal": 207,
+          "chartID": "C19d35e2905ac8b24a1d",
+          "totalPlayers": 22,
+          "clearedPlayers": 15,
+          "medPct": 79.34,
+          "p75Pct": 86.95,
+          "p90Pct": 87.49
+        }
+      ]
+    },
+    "gachi": {
+      "label": "ガチ押し",
+      "sampleCount": 12,
+      "tried": 15,
+      "medPct": 89.64,
+      "p75Pct": 92.55,
+      "p90Pct": 94.88,
+      "samples": [
+        {
+          "title": "真・千年女王 [yumether]",
+          "est": 17.69,
+          "radarVal": 262,
+          "chartID": "C19d35e26cf92dd592ce",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 96.53,
+          "p75Pct": 98.2,
+          "p90Pct": 99.18
+        },
+        {
+          "title": "snowflake -exquisite 2008- another",
+          "est": 16.72,
+          "radarVal": 246,
+          "chartID": "C19d35e20625e6968b6f",
+          "totalPlayers": 100,
+          "clearedPlayers": 98,
+          "medPct": 90.86,
+          "p75Pct": 93.84,
+          "p90Pct": 95.73
+        },
+        {
+          "title": "カラフル・サウンズ・カッター (EX)",
+          "est": 18.61,
+          "radarVal": 259,
+          "chartID": "C19d35e2409e0d96c710",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 95,
+          "p75Pct": 97.79,
+          "p90Pct": 98.86
+        },
+        {
+          "title": "CHRISTMAS EVE [Another+]",
+          "est": 18.76,
+          "radarVal": 297,
+          "chartID": "C19d35e15b2d4f8ab3d1",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 88.46,
+          "p75Pct": 91.03,
+          "p90Pct": 93.45
+        },
+        {
+          "title": "Flashdance [Hexagon]",
+          "est": 19.13,
+          "radarVal": 303,
+          "chartID": "C19d35e1867c55354541",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 92.1,
+          "p75Pct": 95.01,
+          "p90Pct": 97.31
+        },
+        {
+          "title": "Wasabi 暴君",
+          "est": 18.39,
+          "radarVal": 180,
+          "chartID": "C19d35e227df76185bc2",
+          "totalPlayers": 100,
+          "clearedPlayers": 96,
+          "medPct": 88.84,
+          "p75Pct": 91.89,
+          "p90Pct": 94.35
+        },
+        {
+          "title": "theme of Maia [29Another]",
+          "est": 21.99,
+          "radarVal": 327,
+          "chartID": "C19d35e2196f470cb2e7",
+          "totalPlayers": 100,
+          "clearedPlayers": 86,
+          "medPct": 89.36,
+          "p75Pct": 91.5,
+          "p90Pct": 93.98
+        },
+        {
+          "title": "SIREN OF DAWN [Another+]",
+          "est": 10.58,
+          "radarVal": 273,
+          "chartID": "C19d35e203e1dcc5ba89",
+          "totalPlayers": 100,
+          "clearedPlayers": 98,
+          "medPct": 88.64,
+          "p75Pct": 91.5,
+          "p90Pct": 94.18
+        },
+        {
+          "title": "千年女王[ANOTHER]",
+          "est": 20.56,
+          "radarVal": 295,
+          "chartID": "C19d35e254164543ce56",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 86.2,
+          "p75Pct": 90.68,
+          "p90Pct": 93.11
+        },
+        {
+          "title": "kyrka [MANIAC]",
+          "est": 15.34,
+          "radarVal": 223,
+          "chartID": "C19d35e1ae7149b081d0",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 91.94,
+          "p75Pct": 95.14,
+          "p90Pct": 97.14
+        },
+        {
+          "title": "Last Selection[MONDE]",
+          "est": 15,
+          "radarVal": 254,
+          "chartID": "C19d35e1b367899fe606",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 89.92,
+          "p75Pct": 93.21,
+          "p90Pct": 95.4
+        },
+        {
+          "title": "あめふりこねこ [29Another]",
+          "est": 21.83,
+          "radarVal": 254,
+          "chartID": "C19d35e23571731bc32e",
+          "totalPlayers": 100,
+          "clearedPlayers": 92,
+          "medPct": 86.21,
+          "p75Pct": 90.95,
+          "p90Pct": 93.64
+        }
+      ]
+    },
+    "chord": {
+      "label": "同時押し",
+      "sampleCount": 12,
+      "tried": 14,
+      "medPct": 95.07,
+      "p75Pct": 96.98,
+      "p90Pct": 98.24,
+      "samples": [
+        {
+          "title": "subconsciousness [Traumdeutung]",
+          "est": 17.23,
+          "radarVal": 281,
+          "chartID": "C19d35e20d7b938f49d0",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 96.12,
+          "p75Pct": 97.9,
+          "p90Pct": 98.51
+        },
+        {
+          "title": "NULCTRL [NUL]",
+          "est": 17.23,
+          "radarVal": 337,
+          "chartID": "C19d35e1da003ccf0d29",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 95.89,
+          "p75Pct": 97.67,
+          "p90Pct": 98.45
+        },
+        {
+          "title": "追憶の森 -Voices of the Earth- [wide]",
+          "est": 18.36,
+          "radarVal": 302,
+          "chartID": "C19d35e275d85d529ecf",
+          "totalPlayers": 100,
+          "clearedPlayers": 95,
+          "medPct": 95.21,
+          "p75Pct": 96.76,
+          "p90Pct": 98.03
+        },
+        {
+          "title": "煌舞姫ベアトリクス[INFERNO]",
+          "est": 17.44,
+          "radarVal": 272,
+          "chartID": "C19d35e26a7003308a5d",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 97.28,
+          "p75Pct": 98.58,
+          "p90Pct": 99.2
+        },
+        {
+          "title": "ラケシスと永遠の祈祷者 [Stella]",
+          "est": 17.7,
+          "radarVal": 310,
+          "chartID": "C19d35e24e8bc7071ffe",
+          "totalPlayers": 100,
+          "clearedPlayers": 99,
+          "medPct": 95.14,
+          "p75Pct": 97.2,
+          "p90Pct": 98.71
+        },
+        {
+          "title": "Lonely Hina",
+          "est": 18.27,
+          "radarVal": 273,
+          "chartID": "C19d35e1ba58610e9966",
+          "totalPlayers": 100,
+          "clearedPlayers": 97,
+          "medPct": 90.96,
+          "p75Pct": 94.57,
+          "p90Pct": 97.75
+        },
+        {
+          "title": "稲田姫様に叱られるから　(BEGINNER)",
+          "est": 19.48,
+          "radarVal": 277,
+          "chartID": "C19d35e26e8bb688bdd0",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 86.83,
+          "p75Pct": 90.08,
+          "p90Pct": 93.46
+        },
+        {
+          "title": "KRAKEN [Clover]",
+          "est": 16,
+          "radarVal": 253,
+          "chartID": "C19d35e1ad8a695f0f5d",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 98.21,
+          "p75Pct": 99.03,
+          "p90Pct": 99.6
+        },
+        {
+          "title": "午後のこいしちゃん [Philosophy7]",
+          "est": 16.82,
+          "radarVal": 235,
+          "chartID": "C19d35e2546a2ca51987",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 95,
+          "p75Pct": 96.24,
+          "p90Pct": 97.2
+        },
+        {
+          "title": "Jack-the-Ripper◆ [yumether]",
+          "est": 15.48,
+          "radarVal": 266,
+          "chartID": "C19d35e1a8322e6c768e",
+          "totalPlayers": 100,
+          "clearedPlayers": 100,
+          "medPct": 93.02,
+          "p75Pct": 94.99,
+          "p90Pct": 96.78
+        },
+        {
+          "title": "Incoherent -reminiscent of squad-",
+          "est": 15.64,
+          "radarVal": 201,
+          "chartID": "C19d35e1a3e557869585",
+          "totalPlayers": 100,
+          "clearedPlayers": 98,
+          "medPct": 89.4,
+          "p75Pct": 92.56,
+          "p90Pct": 94.02
+        },
+        {
+          "title": "sunken azure world [マヨマヨ]",
+          "est": 16.44,
+          "radarVal": 251,
+          "chartID": "C19d35e20e4cce95a72b",
+          "totalPlayers": 100,
+          "clearedPlayers": 91,
+          "medPct": 94.71,
+          "p75Pct": 97.21,
+          "p90Pct": 98.84
+        }
+      ]
+    }
+  }
+}

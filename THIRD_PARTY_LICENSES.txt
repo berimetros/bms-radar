@@ -1,0 +1,45 @@
+# Third-Party Licenses & Credits
+
+## Base Skin
+- **m-select** by mnpy (freely usable, modifiable, and redistributable per original `readme.txt`)
+- **mz-select** (BMZ Player extension based on `m-select`)
+  - `mz-select/customize/advanced/default_chart/parts.lua` in this package is a modified wrapper based on `m-select` / `mz-select`.
+  - No fonts or VOICEVOX audio files from the base skin are bundled in this package.
+
+---
+
+## KEIZ2924/bms-analyzer (`tools/keiz-sdk/`, `tools/keiz-seed.pak`)
+This package bundles the inference engine (`v41Parser.js`, `v42Patterns.js`, `v41Features.js`, `v41Model.js`),
+V4.2 model weights (`models/v42_weights.bin`), and a pre-computed hash-to-estimate binary seed (`keiz-seed.pak`)
+derived from KEIZ2924/bms-analyzer, licensed under the MIT License.
+
+MIT License
+
+Copyright (c) KEIZ2924 (https://github.com/KEIZ2924/bms-analyzer)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+## External Data Sources & IR APIs (Fetched on-demand by the user; NOT bundled in this package)
+- komasan 推定難易度表: https://komasan.xyz/bms-tool/estimate/
+- walkure 発狂BMS難易度推定表: http://walkure.net/hakkyou/bms.html
+- rianIR: https://rianir.halfmoon.jp/
+- Bokutachi IR: https://boku.tachi.ac/
+- BMS-IR: https://bms-ir.org/
