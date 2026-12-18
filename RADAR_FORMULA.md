@@ -1,6 +1,6 @@
-# BMS 10軸ノーツレーダー & プレイヤースキル計算式仕様書
+# bms-radar & bms-radar Analytics 計算式仕様書
 
-本ドキュメントは `bms-radar`（`analyzer.js` / `play-analyzer.js` / `integrity.js`）における 10 軸ノーツレーダー値およびプレイヤースキル値の算出仕様をまとめた技術リファレンスです。
+本ドキュメントは `bms-radar`（10 軸ノーツレーダー：`analyzer.js`）および `bms-radar Analytics`（プレイヤースキル解析：`play-analyzer.js` / `integrity.js`）における算出仕様をまとめた技術リファレンスです。
 
 - **現行公式計算式指紋 (`Formula Hash`)**: `5c8c78f7`
 - **スコアレンジ**: 各軸 `0` 〜 `500`（整数）

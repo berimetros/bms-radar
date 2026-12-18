@@ -3,7 +3,8 @@
     [string]$CsvPath = "",
     [string]$LogPath = "",
     [string]$BmzDbPath = "",
-    [switch]$SkipIrProfile
+    [switch]$SkipIrProfile,
+    [switch]$NoGui
 )
 
 Set-StrictMode -Version Latest
@@ -297,7 +298,11 @@ try {
     $argList.Add((Format-ProcessArg ("komasan:" + $komasanCsvPath)))
     $argList.Add("--also-est-csv")
     $argList.Add((Format-ProcessArg ("walkure:" + $walkureCsvPath)))
+    $uid = "$PID`_$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())"
+    $progressTmpFile = Join-Path $env:TEMP "bms_radar_diff_progress_$uid.json"
     $argList.Add("--merge")
+    $argList.Add("--progress-file")
+    $argList.Add((Format-ProcessArg $progressTmpFile))
     $argList.Add("--log-file")
     $argList.Add((Format-ProcessArg $LogPath))
 
@@ -330,29 +335,207 @@ try {
     }
 
     Write-UpdateLog ("START: engine=" + $cfgEngine + " useDb=" + $useBmzDb + " db=" + $targetDb + " csv=" + $CsvPath)
+    $swAll = [System.Diagnostics.Stopwatch]::StartNew()
     $proc = [System.Diagnostics.Process]::Start($psi)
-    $proc.WaitForExit()
-    $radarExitCode = $proc.ExitCode
+    $script:RadarExitCode = 0
 
-    if ($irProc) {
-        try {
-            $irOut = $irProc.StandardOutput.ReadToEnd()
-            $irErr = $irProc.StandardError.ReadToEnd()
-            $irProc.WaitForExit(15000) | Out-Null
-            foreach ($line in ($irOut -split "`r?`n")) {
-                if (-not [string]::IsNullOrWhiteSpace($line)) { Write-UpdateLog $line }
+    if ($NoGui) {
+        $proc.WaitForExit()
+        $script:RadarExitCode = $proc.ExitCode
+        if ($irProc) {
+            try {
+                $irOut = $irProc.StandardOutput.ReadToEnd()
+                $irErr = $irProc.StandardError.ReadToEnd()
+                $irProc.WaitForExit(15000) | Out-Null
+                foreach ($line in ($irOut -split "`r?`n")) {
+                    if (-not [string]::IsNullOrWhiteSpace($line)) { Write-UpdateLog $line }
+                }
+                foreach ($line in ($irErr -split "`r?`n")) {
+                    if (-not [string]::IsNullOrWhiteSpace($line)) { Write-UpdateLog $line }
+                }
+            } catch {
+                Write-UpdateLog ("WARN: IR profile update wait error: " + $_.Exception.Message)
+            } finally {
+                $irProc.Dispose()
             }
-            foreach ($line in ($irErr -split "`r?`n")) {
-                if (-not [string]::IsNullOrWhiteSpace($line)) { Write-UpdateLog $line }
-            }
-        } catch {
-            Write-UpdateLog ("WARN: IR profile update wait error: " + $_.Exception.Message)
-        } finally {
-            $irProc.Dispose()
         }
+    } else {
+        Add-Type -AssemblyName System.Windows.Forms
+        Add-Type -AssemblyName System.Drawing
+        [System.Windows.Forms.Application]::EnableVisualStyles()
+
+        $dlg = New-Object System.Windows.Forms.Form
+        $dlg.Text = "bms-radar 差分更新"
+        $dlg.ClientSize = New-Object System.Drawing.Size(480, 138)
+        $dlg.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
+        $dlg.MaximizeBox = $false
+        $dlg.MinimizeBox = $true
+        $dlg.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+        $dlg.Font = New-Object System.Drawing.Font("Meiryo UI", 9)
+
+        $lblMain = New-Object System.Windows.Forms.Label
+        $lblMain.Text = "差分更新を開始しています..."
+        $lblMain.Font = New-Object System.Drawing.Font("Meiryo UI", 9.5, [System.Drawing.FontStyle]::Bold)
+        $lblMain.Location = New-Object System.Drawing.Point(14, 14)
+        $lblMain.Size = New-Object System.Drawing.Size(452, 22)
+        $dlg.Controls.Add($lblMain)
+
+        $lblSub = New-Object System.Windows.Forms.Label
+        $engTag = if ($cfgEngine -eq "beatoraja") { "beatoraja / LR2oraja" } else { "BMZ Player" }
+        $lblSub.Text = "対象: $engTag"
+        $lblSub.ForeColor = [System.Drawing.Color]::DimGray
+        $lblSub.Location = New-Object System.Drawing.Point(14, 38)
+        $lblSub.Size = New-Object System.Drawing.Size(452, 20)
+        $lblSub.AutoEllipsis = $true
+        $dlg.Controls.Add($lblSub)
+
+        $prg = New-Object System.Windows.Forms.ProgressBar
+        $prg.Location = New-Object System.Drawing.Point(14, 66)
+        $prg.Size = New-Object System.Drawing.Size(452, 20)
+        $prg.Minimum = 0
+        $prg.Maximum = 1000
+        $prg.Style = [System.Windows.Forms.ProgressBarStyle]::Marquee
+        $dlg.Controls.Add($prg)
+
+        $btnAction = New-Object System.Windows.Forms.Button
+        $btnAction.Text = "中止"
+        $btnAction.Location = New-Object System.Drawing.Point(376, 98)
+        $btnAction.Size = New-Object System.Drawing.Size(90, 28)
+        $dlg.Controls.Add($btnAction)
+
+        $script:DiffCancelled = $false
+        $script:DiffFinished = $false
+        $script:LastProg = $null
+        $script:IrFlushed = $false
+        $script:CloseAtUtc = $null
+
+        $btnAction.Add_Click({
+            if ($script:DiffFinished) {
+                $dlg.Close()
+                return
+            }
+            $script:DiffCancelled = $true
+            $lblMain.Text = "中止しています..."
+            $btnAction.Enabled = $false
+            try { if ($proc -and -not $proc.HasExited) { $proc.Kill() } } catch {}
+            try { if ($irProc -and -not $irProc.HasExited) { $irProc.Kill() } } catch {}
+        })
+
+        $dlg.Add_FormClosing({
+            if (-not $script:DiffFinished) {
+                $script:DiffCancelled = $true
+                try { if ($proc -and -not $proc.HasExited) { $proc.Kill() } } catch {}
+                try { if ($irProc -and -not $irProc.HasExited) { $irProc.Kill() } } catch {}
+            }
+        })
+
+        $timer = New-Object System.Windows.Forms.Timer
+        $timer.Interval = 150
+        $timer.Add_Tick({
+            if ($script:DiffFinished) {
+                if ($script:CloseAtUtc -and ([DateTime]::UtcNow -ge $script:CloseAtUtc)) {
+                    $timer.Stop()
+                    $dlg.Close()
+                }
+                return
+            }
+
+            if (Test-Path -LiteralPath $progressTmpFile) {
+                try {
+                    $rawJson = [System.IO.File]::ReadAllText($progressTmpFile, [System.Text.Encoding]::UTF8)
+                    if (-not [string]::IsNullOrWhiteSpace($rawJson)) {
+                        $p = $rawJson | ConvertFrom-Json
+                        $script:LastProg = $p
+                        if ($p.phase -eq "scanning") {
+                            if ($prg.Style -ne [System.Windows.Forms.ProgressBarStyle]::Marquee) {
+                                $prg.Style = [System.Windows.Forms.ProgressBarStyle]::Marquee
+                            }
+                            $lblMain.Text = "曲DB / フォルダを走査中... ($($p.done) 件)"
+                            if ($p.currentFile) { $lblSub.Text = [string]$p.currentFile }
+                        } elseif ($p.phase -eq "analyzing") {
+                            if ($prg.Style -ne [System.Windows.Forms.ProgressBarStyle]::Continuous) {
+                                $prg.Style = [System.Windows.Forms.ProgressBarStyle]::Continuous
+                            }
+                            $tot = [Math]::Max(1, [int]$p.total)
+                            $prg.Value = [Math]::Min(1000, [Math]::Max(0, [int][Math]::Round(([double]$p.done / $tot) * 1000)))
+                            $lblMain.Text = "解析中: $($p.done) / $($p.total) (新規: $($p.analyzed), スキップ: $($p.skipped))"
+                            if ($p.currentFile) { $lblSub.Text = [string]$p.currentFile }
+                        } elseif ($p.phase -eq "writing") {
+                            $prg.Style = [System.Windows.Forms.ProgressBarStyle]::Continuous
+                            $prg.Value = 1000
+                            $lblMain.Text = "CSV / Lua 書き込み中... (合計 $($p.totalOutputRows) 行)"
+                            $lblSub.Text = "3ソース (keiz / komasan / walkure) を反映しています..."
+                        }
+                    }
+                } catch {}
+            }
+
+            if ($proc.HasExited) {
+                if ($irProc -and -not $irProc.HasExited -and -not $script:DiffCancelled) {
+                    $lblMain.Text = "IR プロフィール更新の完了を待機中..."
+                    return
+                }
+                if ($irProc -and -not $script:IrFlushed) {
+                    $script:IrFlushed = $true
+                    try {
+                        $irOut = $irProc.StandardOutput.ReadToEnd()
+                        $irErr = $irProc.StandardError.ReadToEnd()
+                        foreach ($line in ($irOut -split "`r?`n")) {
+                            if (-not [string]::IsNullOrWhiteSpace($line)) { Write-UpdateLog $line }
+                        }
+                        foreach ($line in ($irErr -split "`r?`n")) {
+                            if (-not [string]::IsNullOrWhiteSpace($line)) { Write-UpdateLog $line }
+                        }
+                    } catch {} finally {
+                        try { $irProc.Dispose() } catch {}
+                    }
+                }
+
+                $script:DiffFinished = $true
+                $swAll.Stop()
+                $sec = [Math]::Round($swAll.Elapsed.TotalSeconds, 1)
+                $prg.Style = [System.Windows.Forms.ProgressBarStyle]::Continuous
+                $btnAction.Text = "閉じる"
+                $btnAction.Enabled = $true
+
+                if ($script:DiffCancelled) {
+                    $script:RadarExitCode = 1
+                    $prg.Value = 0
+                    $lblMain.Text = "中止しました"
+                    $lblSub.Text = "ユーザー操作により処理を中断しました。"
+                    $script:CloseAtUtc = [DateTime]::UtcNow.AddMilliseconds(800)
+                } elseif ($proc.ExitCode -eq 0) {
+                    $script:RadarExitCode = 0
+                    $prg.Value = 1000
+                    if ($script:LastProg) {
+                        $lblMain.Text = "差分更新が完了しました ($($sec)秒)"
+                        $lblSub.Text = "合計 $($script:LastProg.totalOutputRows) 行 (新規: $($script:LastProg.analyzed), スキップ: $($script:LastProg.skipped), エラー: $($script:LastProg.errors))"
+                    } else {
+                        $lblMain.Text = "差分更新が完了しました ($($sec)秒)"
+                        $lblSub.Text = "すべての更新が正常に完了しました。"
+                    }
+                    $script:CloseAtUtc = [DateTime]::UtcNow.AddMilliseconds(1200)
+                } else {
+                    $script:RadarExitCode = $proc.ExitCode
+                    $lblMain.Text = "エラーで終了しました (コード: $($script:RadarExitCode))"
+                    $lblSub.Text = "ログを確認してください: $LogPath"
+                }
+            }
+        })
+
+        $timer.Start()
+        [void]$dlg.ShowDialog()
+        $timer.Stop()
+        $timer.Dispose()
+        $dlg.Dispose()
     }
 
-    exit $radarExitCode
+    try { $proc.Dispose() } catch {}
+    if (Test-Path -LiteralPath $progressTmpFile) {
+        Remove-Item -LiteralPath $progressTmpFile -Force -ErrorAction SilentlyContinue
+    }
+
+    exit $script:RadarExitCode
 } finally {
     if ($acquired) {
         try { $mutex.ReleaseMutex() } catch {}

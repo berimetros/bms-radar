@@ -387,7 +387,7 @@ function Set-IrPartsEnabled {
 
 # --- Build Form ---
 $form = New-Object System.Windows.Forms.Form
-$form.Text = "BMS 10軸レーダー CSV 更新ツール"
+$form.Text = "bms-radar"
 $form.ClientSize = New-Object System.Drawing.Size(694, 676)
 $form.MinimumSize = New-Object System.Drawing.Size(656, 640)
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen

@@ -44,7 +44,7 @@ if (-not $nodeExe) {
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.MessageBox]::Show(
         "Node.js (node.exe) が見つかりませんでした。",
-        "BMSプレイ解析エラー",
+        "bms-radar Analytics エラー",
         [System.Windows.Forms.MessageBoxButtons]::OK,
         [System.Windows.Forms.MessageBoxIcon]::Error
     ) | Out-Null
@@ -55,7 +55,7 @@ if (-not (Test-Path -LiteralPath $AnalyzerPath -PathType Leaf)) {
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.MessageBox]::Show(
         "play-analyzer.js が見つかりませんでした: $AnalyzerPath",
-        "BMSプレイ解析エラー",
+        "bms-radar Analytics エラー",
         [System.Windows.Forms.MessageBoxButtons]::OK,
         [System.Windows.Forms.MessageBoxIcon]::Error
     ) | Out-Null
@@ -100,7 +100,7 @@ if ($rc -ne 0) {
         Add-Type -AssemblyName System.Windows.Forms
         [System.Windows.Forms.MessageBox]::Show(
             "プレイ解析に失敗しました (ExitCode: $rc)`nログ: $LogPath`n`n$stderr",
-            "BMSプレイ解析エラー",
+            "bms-radar Analytics エラー",
             [System.Windows.Forms.MessageBoxButtons]::OK,
             [System.Windows.Forms.MessageBoxIcon]::Error
         ) | Out-Null

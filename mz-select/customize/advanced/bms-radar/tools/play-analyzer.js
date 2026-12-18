@@ -1956,7 +1956,7 @@ function buildHtmlReport(payload) {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BMS Play Analytics — ${escapeHtml(payload.profileName)}</title>
+<title>bms-radar Analytics — ${escapeHtml(payload.profileName)}</title>
 <style>
   :root {
     --bg: #0c101b;
@@ -2135,7 +2135,7 @@ function buildHtmlReport(payload) {
 <div class="wrap">
   <header>
     <div>
-      <h1>BMS Play Analytics — ${escapeHtml(payload.profileName)}</h1>
+      <h1>bms-radar Analytics — ${escapeHtml(payload.profileName)}</h1>
       <div class="sub">生成日時: ${escapeHtml(payload.generatedAt)} ／ 照合済みプレイ譜面: ${payload.summary.matchedCharts.toLocaleString()} 曲（総プレイ ${payload.summary.totalPlays.toLocaleString()} 回・約 ${payload.summary.playHours} 時間）</div>
     </div>
     <div class="ir-badges" id="irBadges"></div>

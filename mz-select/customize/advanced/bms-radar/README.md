@@ -1,37 +1,69 @@
-# mz-select BMS 10軸ノーツレーダー & プレイ解析プラグイン (`bms-radar`)
+# bms-radar
 
-BMZ Player / beatoraja 用選曲スキン `mz-select`（`m-select`）に、以下の機能を追加する独立プラグインパッケージです。
+**BMZ Player（`mz-select`） / beatoraja・LR2oraja（`m-select`）** の選曲画面に、**10軸ノーツレーダー・推定難易度・IRプロフィール**を追加し、さらに単体 HTML で動作するプレイ解析ツール **bms-radar Analytics** をセットにした独立アドオンパッケージです。
 
-- **10軸ノーツレーダー（10角形レーダー / 10軸バー）**：物量・瞬間密度・軸・ディレイ・スクラッチ・ギミック・LN・縦連・ガチ押し・同時押しの 10 軸をローカル解析して選曲画面にリアルタイム描画します。
-- **複数ソース対応の推定難易度表示**：`BMS-IR` / `komasan` / `walkure` / `keiz_BMS Difficulty (V4.2, st/sl/sr)` の 4 ソースをスキンオプションから切り替え可能です。
-- **IR プロフィール表示**：`rianIR` / `Bokutachi IR` / `BMS-IR (★ / st / sl)` のリコメンド値・段位・正方形アイコンを選曲画面に表示します。
-- **単体 HTML プレイ解析ツール**：`score.db` と 10 軸レーダー・難易度推定値を突き合わせ、10 軸プレイヤースキル（クリア力 / スコア力 Top 20 枠）・得意/苦手分析・BPM 帯別分析・日別カレンダー履歴をオフライン HTML レポートとして出力します。
+---
+
+## 概要・できること
+
+### 1. 10軸ノーツレーダー（選曲画面リアルタイム描画）
+手元の BMS 譜面をローカル解析し、以下の **10 軸（0〜500 点・クリア難度統一スケール）** を選曲画面に表示します。
+- **解析軸**：物量 / 瞬間密度 / 軸 / ディレイ / スクラッチ / ギミック / LN（長押し） / 縦連 / ガチ押し / 同時押し
+- **表示スタイル**：10 角形レーダー / 10 軸バー / 元の譜面情報（`ON`） / 非表示（`OFF`）をスキン設定から切替可能
+- **トータル比率（`T/N`）表示**：レーダー左下に `TOTAL / 総ノーツ数` をリアルタイム表示
+- **beatoraja / LR2oraja 向け軽量化**：3 段階の描画軽量化オプション（`OFF` / `ON (軽量)` / `超軽量 (枠線のみ)`）と LuaJ 自動スリム読込に対応
+
+### 2. 複数ソース対応の推定難易度表示
+選曲画面のレーダー左上に推定難易度（EASY / NORMAL / HARD）を表示します。
+- **keiz_BMS Difficulty (V4.2, `st`/`sl`/`sr` 基準)**：推論エンジン＋高速化バイナリシード（`keiz-seed.pak`）同梱により初回から高速動作
+- **komasan 推定表 (`★` 基準)** / **walkure 推定表 (`★` 基準)**：初回のみ自動取得＋永久ローカルキャッシュ
+
+### 3. IR プロフィール表示
+選曲画面のマスコット上部スペースに、自分の IR プロフィール（IR 名・ユーザー名・リコメンド値・段位・正方形アイコン）を表示します。
+- 対応 IR：**rianIR** / **Bokutachi IR** / **BMS-IR (`★` / `st` / `sl`)**
+- GUI のチェック 1 つで有効化でき、アイコン画像もスキンオプションから自由に差し替え可能
+
+### 4. bms-radar Analytics（オフライン HTML プレイ解析）
+`score.db` と 10 軸レーダー・推定難易度を突き合わせ、ブラウザで閲覧できる単体 HTML レポート（`play-report.html`）を生成します。
+- **10軸プレイヤースキル（クリア力 / スコア力）**：正式難易度表対象・Top 20 枠平均で算出（3 段構えの CSV 改変検知付き）
+- **得意・苦手 10 軸分析 & BPM 帯別分析**（FAST/SLOW 傾向含む）
+- **日別プレイ解析 & カレンダー**：1 日のユニーク選曲数・打鍵数・ランプ/スコア/BP の日別累計更新まとめ
+
+### 5. 高速・安全なローカル更新ツール
+- **曲DBハイブリッド高速走査**：`library.db`（BMZ）および `songdata.db`（beatoraja / LR2oraja）を利用し、既知の曲フォルダをスキップしつつ新規導入フォルダのみ自動で実ファイル解析
+- **進捗ダイアログ付き差分更新バッチ**：本体起動時バッチに組み込んで、新規譜面と IR プロフィールを自動更新可能
 
 ---
 
 ## 動作環境
 
-- **BMZ Player**（`mz-select` / `m-select` スキン）
-- **Node.js 22.5 以上**（`node:sqlite` を使用するため 22.5+ 推奨。外部 npm パッケージ不要）
-- Windows 10 / 11（PowerShell 5.1+）
+- **前提スキン**：**BMZ Player** の `mz-select`、または **beatoraja / LR2oraja** の `m-select`（`m_select`）が別途導入済みであること
+  - ※ 本パッケージは必要パーツのみの差分アドオンです（元スキンのフォント・音声・既存カスタマイズは上書きしません）。
+- **Node.js 22.5 以上**（標準組み込みの `node:sqlite` を使用するため。外部 npm パッケージのインストールは不要）
+- **Windows 10 / 11**（PowerShell 5.1+）
 
 ---
 
 ## 導入手順
 
-1. 本パッケージ内の `mz-select` フォルダを、お使いの `BMZ Player/skins/mz-select/` に上書きコピーします。
-   - `mz-select/customize/advanced/default_chart/parts.lua`（`チャートを使用する` に `10軸レーダー` / `10軸バー` 分岐を追加した薄いラッパー）が更新されます。
-   - `mz-select/customize/advanced/bms-radar/`（本体モジュール・アセット・データ・ツール一式）が追加されます。
-   - `mz-select/customize/ir_icon/default.png` が追加されます（お好みの正方形 PNG に差し替え可能）。
-2. IR プロフィール表示を使う場合は、`mz-select/customize/advanced/enable.txt` をテキストエディタで開き、末尾に以下を 1 行追記します：
-   ```text
-   bms-radar/parts.lua
-   ```
-3. `mz-select/customize/advanced/bms-radar/tools/BMSレーダーCSV更新.bat` を実行し、GUI からレーダー DB（`bms-radar/data/radar*.csv` / `.lua`）を生成します。
-4. BMZ Player のスキン設定から以下をお好みで選択します：
-   - **チャートを使用する**：`10軸レーダー` / `10軸バー` / `ON`（元の譜面情報） / `OFF`（完全非表示）
-   - **推定難易度ソース**：`BMS-IR` / `komasan` / `walkure` / `keiz_BMS Difficulty` / `非表示`
-   - **IRプロフィール表示**：`rianIR` / `Bokutachi IR` / `BMS-IR (★ / st / sl)` / `非表示`
+1. **ファイルの配置**
+   - 本パッケージ内の `mz-select` フォルダの中身を、お使いの選曲スキンフォルダ（BMZ Player は `skins/mz-select/`、beatoraja / LR2oraja は `skin/m_select/`）へ上書きコピーします。
+   - 追加・更新されるファイル：
+     - `customize/advanced/default_chart/parts.lua`（`チャートを使用する` に 10 軸レーダー／10 軸バー分岐を追加）
+     - `customize/advanced/bms-radar/`（本体モジュール・アセット・ツール一式）
+     - `customize/ir_icon/default.png`（プロフィールアイコン用サンプル・任意の正方形 PNG に差し替え可）
+2. **初期設定とレーダー DB 作成**
+   - `customize/advanced/bms-radar/tools/BMSレーダーCSV更新.bat` を起動します。
+   - 「**設定（本体・DB・IRプロフィール）**」タブで以下を確認・設定します（本体種類・曲DB・スコアDBは配置場所から自動検出されます）：
+     - 使用本体（`BMZ Player` / `beatoraja・LR2oraja`）、曲DB（`library.db` / `songdata.db`）、スコアDB（`score.db`）
+     - IR プロフィール表示を使う場合は「**選曲スキンで IR プロフィール表示パーツを有効化**」にチェックを入れ、各 IR の ID 等を入力して保存
+   - 「**レーダー更新**」タブで「**BMZ設定から読込**（または **beatoraja設定読込**）」→「**全フォルダ更新**」を実行します。
+3. **スキン設定の切り替え**
+   - BMZ Player / beatoraja のスキン設定から以下をお好みで選択してください：
+     - **チャートを使用する**：`10軸レーダー` / `10軸バー` / `ON`（元の譜面情報） / `OFF`（非表示）
+     - **推定難易度ソース**：`keiz_BMS Difficulty` / `komasan` / `walkure` / `非表示`
+     - **描画軽量化 (beatoraja推奨)**：`OFF` / `ON (軽量)` / `超軽量 (枠線のみ)`
+     - **IRプロフィール表示**：`rianIR` / `Bokutachi IR` / `BMS-IR (★ / st / sl)` / `非表示`
 
 ---
 
@@ -39,17 +71,20 @@ BMZ Player / beatoraja 用選曲スキン `mz-select`（`m-select`）に、以�
 
 | ファイル | 用途 |
 | :--- | :--- |
-| `BMSレーダーCSV更新.bat` | GUI を起動して全件再計算・差分更新・推定難易度のみ反映を実行します。 |
-| `BMSレーダー差分更新.bat` | 新規追加譜面の差分更新・keiz モデル自動更新・IR プロフィール更新をバックグラウンドで一括実行します（BMZ 起動時バッチに組み込む用途に最適）。 |
-| `BMSプレイ解析.bat` | BMZ Player の `score.db` を自動検出し、単体 HTML レポート（`play-report.html`）を生成してブラウザで開きます。 |
+| `BMSレーダーCSV更新.bat` | GUI（**bms-radar**）を起動し、本体・DB・IR設定、全件再計算、差分更新、推定難易度のみ反映を実行します。 |
+| `BMSレーダー差分更新.bat` | 進捗ダイアログ付きで新規譜面の差分更新と IR プロフィール更新を一括実行します（完了後 1.2 秒で自動クローズ。`-NoGui` 引数で完全バックグラウンド実行も可能）。 |
+| `BMSプレイ解析.bat` | **bms-radar Analytics** を実行し、`score.db` から単体 HTML レポート（`play-report.html`）を生成してブラウザで開きます。 |
 
-### IR プロフィール設定（任意）
-IR プロフィール表示を使う場合は、`tools/.ir-profile-config.sample.json` を `.ir-profile-config.json` にリネームし、ご自身の ID / ユーザー名 / URL を記入してから `BMSレーダー差分更新.bat`（または GUI の「IRプロフィール更新」）を実行してください。
-※ BMS-IR の `★` / `st` / `sl` リコメンド値は、BMZ Player の `library.db` に登録されているリコメンドテーブルから自動取得も可能です。
+### beatoraja / LR2oraja での快適動作のコツ
+beatoraja / LR2oraja は LuaJ で動作するため、選曲スクロールの滑らかさを重視する場合はスキン設定で以下をおすすめします：
+- **描画軽量化 (beatoraja推奨)**：`ON (軽量)` または `超軽量 (枠線のみ)`
+- **チャートアニメーション**：`OFF`（または `チャートを使用する` → `10軸バー`）
 
 ---
 
-## ライセンス・クレジット
+## 技術仕様・オープンソース・ライセンス
 
-- 本パッケージ内の `tools/keiz-sdk/` には、[KEIZ2924/bms-analyzer](https://github.com/KEIZ2924/bms-analyzer)（MIT License）の推論エンジンおよび V4.2 モデル重みが含まれています。
-- スコア力算出の軸別基準レートは、Bokutachi IR（`boku.tachi.ac`）の公開スコア統計からキャリブレーションした固定値（`.ir-score-calibration.json`）を使用しています。
+- **計算式のオープンソース公開**：10 軸ノーツレーダーの解析アルゴリズム・キャリブレーション式、および `bms-radar Analytics` のプレイヤースキル算出ロジックはすべて **オープンソース（MIT License）** として公開しています。詳細な数式・設計仕様は [RADAR_FORMULA.md](RADAR_FORMULA.md) を参照してください。
+  - 計算式の透明性を保ちつつ、公式計算式指紋（`Formula Hash`）と署名検証により、改ざんデータによるスキル値の水増しを自動検知する仕組みを備えています。
+- **ライセンス**：本プロジェクトは [MIT License](LICENSE) のもとで公開されています。
+- **サードパーティライセンス・クレジット**：同梱コンポーネント（[KEIZ2924/bms-analyzer](https://github.com/KEIZ2924/bms-analyzer) / MIT License）、元スキン（`m-select` by mnpy / `mz-select`）、および参照先サービスの詳細は [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) を参照してください。
