@@ -1,5 +1,17 @@
 local parts = {}
 
+local SELF_DIR = nil
+do
+	if debug and debug.getinfo then
+		local ok_i, info = pcall(debug.getinfo, 1, "S")
+		if ok_i and info and type(info.source) == "string" and string.sub(info.source, 1, 1) == "@" then
+			local src = string.sub(info.source, 2)
+			local d = string.match(src, "^(.*)[/\\][^/\\]+$")
+			if d and d ~= "" then SELF_DIR = d end
+		end
+	end
+end
+
 local PROPERTY_NAME_IRPROF = "IRプロフィール表示"
 local OP_IRPROF_RIANIR     = get_property_op()
 local OP_IRPROF_BOKUTACHI  = get_property_op()
@@ -55,21 +67,43 @@ local function load()
 
 	local function collect_candidates(filename)
 		local list = {}
+		local seen = {}
+		local function add_cand(p)
+			if type(p) ~= "string" or p == "" then return end
+			if not seen[p] then
+				seen[p] = true
+				table.insert(list, p)
+			end
+			local norm = string.gsub(p, "\\", "/")
+			local r1 = string.match(norm, "/(skins?/[^/]+/.*)$")
+			if r1 and not seen[r1] then seen[r1] = true; table.insert(list, r1) end
+			local r2 = string.match(norm, "/(customize/advanced/.*)$")
+			if r2 and not seen[r2] then seen[r2] = true; table.insert(list, r2) end
+		end
 		local rel_data = "customize/advanced/bms-radar/data/" .. filename
+		if SELF_DIR and SELF_DIR ~= "" then
+			add_cand(SELF_DIR .. "/data/" .. filename)
+		end
 		if skin_config and skin_config.get_path then
 			local pd = skin_config.get_path(rel_data)
-			if pd and pd ~= "" then table.insert(list, pd) end
+			if pd and pd ~= "" then add_cand(pd) end
 			local pr = skin_config.get_path(filename)
-			if pr and pr ~= "" then table.insert(list, pr) end
+			if pr and pr ~= "" then add_cand(pr) end
 		end
 		if ADVANCED_PATH and ADVANCED_PATH ~= "" then
-			table.insert(list, ADVANCED_PATH .. "/bms-radar/data/" .. filename)
+			add_cand(ADVANCED_PATH .. "/bms-radar/data/" .. filename)
 		end
-		table.insert(list, "skin/m_select/" .. rel_data)
-		table.insert(list, "skin/mz-select/" .. rel_data)
-		table.insert(list, "skin/m_select/" .. filename)
-		table.insert(list, "skin/mz-select/" .. filename)
-		table.insert(list, filename)
+		add_cand("skin/m_select/" .. rel_data)
+		add_cand("skin/m-select/" .. rel_data)
+		add_cand("skin/mz-select/" .. rel_data)
+		add_cand("skins/mz-select/" .. rel_data)
+		add_cand("skins/m_select/" .. rel_data)
+		add_cand("skins/m-select/" .. rel_data)
+		add_cand(rel_data)
+		add_cand("skin/m_select/" .. filename)
+		add_cand("skin/m-select/" .. filename)
+		add_cand("skin/mz-select/" .. filename)
+		add_cand(filename)
 		return list
 	end
 
@@ -80,6 +114,26 @@ local function load()
 			fh:close()
 			local ok, db = pcall(dofile, p)
 			if ok and type(db) == "table" then
+				profile_db = db
+				break
+			end
+		end
+		if luajava then
+			local ok_j, db = pcall(function()
+				local JFile = luajava.bindClass("java.io.File")
+				local f = luajava.new(JFile, p)
+				if not f or not f:exists() or not f:isFile() then return nil end
+				local JFiles = luajava.bindClass("java.nio.file.Files")
+				local JCharsets = luajava.bindClass("java.nio.charset.StandardCharsets")
+				local JString = luajava.bindClass("java.lang.String")
+				local bytes = JFiles:readAllBytes(f:toPath())
+				local src = tostring(luajava.new(JString, bytes, JCharsets.UTF_8))
+				local loader = loadstring or load
+				local chunk = loader and loader(src, "@" .. p) or nil
+				if chunk then return chunk() end
+				return nil
+			end)
+			if ok_j and type(db) == "table" then
 				profile_db = db
 				break
 			end

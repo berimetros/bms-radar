@@ -1,5 +1,17 @@
 local parts = {}
 
+local SELF_DIR = nil
+do
+	if debug and debug.getinfo then
+		local ok_i, info = pcall(debug.getinfo, 1, "S")
+		if ok_i and info and type(info.source) == "string" and string.sub(info.source, 1, 1) == "@" then
+			local src = string.sub(info.source, 2)
+			local d = string.match(src, "^(.*)[/\\][^/\\]+$")
+			if d and d ~= "" then SELF_DIR = d end
+		end
+	end
+end
+
 local OP_RADAR_ANIM_OFF  = get_property_op()
 local OP_RADAR_ANIM_ON   = get_property_op()
 local OP_RADAR_LITE_OFF  = get_property_op()
@@ -22,11 +34,11 @@ parts.property = {
 		{name = "超軽量 (枠線のみ)", op = OP_RADAR_LITE_WIRE}
 	}, def = "OFF"},
 	{name = "推定難易度ソース", item = {
-		{name = "keiz_BMS Difficulty (radar_keiz.csv)", op = OP_EST_KEIZ},
-		{name = "komasan (radar_komasan.csv)",          op = OP_EST_KOMASAN},
-		{name = "walkure (radar_walkure.csv)",          op = OP_EST_WALKURE},
-		{name = "非表示",                                op = OP_EST_OFF}
-	}, def = "keiz_BMS Difficulty (radar_keiz.csv)"},
+		{name = "komasan (est_komasan)",          op = OP_EST_KOMASAN},
+		{name = "walkure (est_walkure)",          op = OP_EST_WALKURE},
+		{name = "keiz_BMS Difficulty (est_keiz)", op = OP_EST_KEIZ},
+		{name = "非表示",                          op = OP_EST_OFF}
+	}, def = "komasan (est_komasan)"},
 }
 
 local function load_chart(parts_position, use_bar)
@@ -152,60 +164,241 @@ local function load_chart(parts_position, use_bar)
 			return fields
 		end
 
+		local function add_candidate(list, seen, p)
+			if type(p) ~= "string" or p == "" then return end
+			if not seen[p] then
+				seen[p] = true
+				table.insert(list, p)
+			end
+			-- Also derive relative paths from absolute paths so Japanese parent folders are bypassed
+			local norm = string.gsub(p, "\\", "/")
+			local rel1 = string.match(norm, "/(skins?/[^/]+/.*)$")
+			if rel1 and not seen[rel1] then
+				seen[rel1] = true
+				table.insert(list, rel1)
+			end
+			local rel2 = string.match(norm, "/(customize/advanced/.*)$")
+			if rel2 and not seen[rel2] then
+				seen[rel2] = true
+				table.insert(list, rel2)
+			end
+		end
+
 		local function collect_candidates(filename)
 			local list = {}
+			local seen = {}
 			local rel_data = "customize/advanced/bms-radar/data/" .. filename
+			if SELF_DIR and SELF_DIR ~= "" then
+				add_candidate(list, seen, SELF_DIR .. "/data/" .. filename)
+			end
 			if skin_config and skin_config.get_path then
 				local pd = skin_config.get_path(rel_data)
-				if pd and pd ~= "" then table.insert(list, pd) end
+				if pd and pd ~= "" then add_candidate(list, seen, pd) end
 				local pr = skin_config.get_path(filename)
-				if pr and pr ~= "" then table.insert(list, pr) end
+				if pr and pr ~= "" then add_candidate(list, seen, pr) end
 			end
 			if ADVANCED_PATH and ADVANCED_PATH ~= "" then
-				table.insert(list, ADVANCED_PATH .. "/bms-radar/data/" .. filename)
+				add_candidate(list, seen, ADVANCED_PATH .. "/bms-radar/data/" .. filename)
 			end
-			table.insert(list, "skin/m_select/" .. rel_data)
-			table.insert(list, "skin/mz-select/" .. rel_data)
-			table.insert(list, "skin/m_select/" .. filename)
-			table.insert(list, "skin/mz-select/" .. filename)
-			table.insert(list, filename)
+			add_candidate(list, seen, "skin/m_select/" .. rel_data)
+			add_candidate(list, seen, "skin/m-select/" .. rel_data)
+			add_candidate(list, seen, "skin/mz-select/" .. rel_data)
+			add_candidate(list, seen, "skins/mz-select/" .. rel_data)
+			add_candidate(list, seen, "skins/m_select/" .. rel_data)
+			add_candidate(list, seen, "skins/m-select/" .. rel_data)
+			add_candidate(list, seen, rel_data)
+			add_candidate(list, seen, "skin/m_select/" .. filename)
+			add_candidate(list, seen, "skin/m-select/" .. filename)
+			add_candidate(list, seen, "skin/mz-select/" .. filename)
+			add_candidate(list, seen, filename)
 			return list
+		end
+
+		local function read_text_luajava(p)
+			if not luajava then return nil end
+			local ok, text = pcall(function()
+				local JFile = luajava.bindClass("java.io.File")
+				local f = luajava.new(JFile, p)
+				if not f or not f:exists() or not f:isFile() then return nil end
+				local JFiles = luajava.bindClass("java.nio.file.Files")
+				local JCharsets = luajava.bindClass("java.nio.charset.StandardCharsets")
+				local JString = luajava.bindClass("java.lang.String")
+				local bytes = JFiles:readAllBytes(f:toPath())
+				return tostring(luajava.new(JString, bytes, JCharsets.UTF_8))
+			end)
+			if ok and type(text) == "string" then return text end
+			return nil
+		end
+
+		local function safe_dofile(p)
+			local last_err = nil
+			local fh, ferr = io.open(p, "r")
+			if fh then
+				fh:close()
+				local ok, res = pcall(dofile, p)
+				if ok then return true, res, nil end
+				last_err = "dofile:" .. tostring(res)
+			else
+				-- Even if io.open returns nil (e.g. sandbox size cap), try dofile directly once
+				local ok_d, res_d = pcall(dofile, p)
+				if ok_d and res_d ~= nil then
+					return true, res_d, nil
+				end
+				last_err = "open:" .. tostring(ferr) .. "/dofile:" .. tostring(res_d)
+			end
+			if luajava then
+				local src = read_text_luajava(p)
+				if src then
+					local loader = loadstring or load
+					if loader then
+						local chunk, cerr = loader(src, "@" .. p)
+						if chunk then
+							local ok, res = pcall(chunk)
+							if ok then return true, res, nil end
+							last_err = "luaj:" .. tostring(res)
+						else
+							last_err = "luaj_load:" .. tostring(cerr)
+						end
+					end
+				end
+			end
+			return false, nil, last_err
+		end
+
+		local function open_line_iter(p)
+			local fh = io.open(p, "r")
+			if fh then
+				return function()
+					local line = fh:read("*l")
+					if line == nil then fh:close() end
+					return line
+				end
+			end
+			if luajava then
+				local src = read_text_luajava(p)
+				if src then
+					local pos = 1
+					local len = #src
+					return function()
+						if pos > len then return nil end
+						local nl = string.find(src, "\n", pos, true)
+						if nl then
+							local line = string.sub(src, pos, nl - 1)
+							pos = nl + 1
+							return line
+						else
+							local line = string.sub(src, pos)
+							pos = len + 1
+							return line
+						end
+					end
+				end
+			end
+			return nil
 		end
 
 		local est_opt = skin_config.option["推定難易度ソース"]
 		local est_hide = (est_opt == OP_EST_OFF)
-		local lua_files = {"radar_keiz.lua", "radar.lua"}
-		local csv_files = {"radar_keiz.csv", "radar.csv"}
+		local est_src_key = "keiz"
 		if est_opt == OP_EST_KOMASAN then
-			lua_files = {"radar_komasan.lua", "radar.lua"}
-			csv_files = {"radar_komasan.csv", "radar.csv"}
+			est_src_key = "komasan"
 		elseif est_opt == OP_EST_WALKURE then
-			lua_files = {"radar_walkure.lua", "radar.lua"}
-			csv_files = {"radar_walkure.csv", "radar.csv"}
+			est_src_key = "walkure"
+		end
+
+		local lua_files = {"radar.lua", "radar_" .. est_src_key .. ".lua", "radar_keiz.lua", "radar_komasan.lua", "radar_walkure.lua"}
+		local csv_files = {"radar.csv", "radar_" .. est_src_key .. ".csv", "radar_keiz.csv", "radar_komasan.csv", "radar_walkure.csv"}
+
+		local function load_lua_db_at(p)
+			if is_luaj and _G then _G.BMS_RADAR_SLIM_DB = true end
+			local ok, db, derr = safe_dofile(p)
+			if is_luaj and _G then _G.BMS_RADAR_SLIM_DB = nil end
+			if not ok or type(db) ~= "table" then
+				return nil, derr, 0
+			end
+			if db.sharded == true and type(db.parts) == "table" then
+				local dir = string.match(p, "^(.*[/\\])[^/\\]+$") or ""
+				local merged = {
+					by_sha256 = (not is_luaj) and {} or nil,
+					by_md5 = (not is_luaj) and {} or nil,
+					by_title_notes = {},
+					by_title = {},
+				}
+				local loaded_parts = 0
+				local last_part_err = nil
+				for _, part_name in ipairs(db.parts) do
+					local part_ok = false
+					local part_cands = {}
+					if dir ~= "" then table.insert(part_cands, dir .. part_name) end
+					for _, cp in ipairs(collect_candidates(part_name)) do
+						table.insert(part_cands, cp)
+					end
+					for _, pp in ipairs(part_cands) do
+						if _G then
+							_G.BMS_RADAR_TARGET_DB = merged
+							if is_luaj then _G.BMS_RADAR_SLIM_DB = true end
+						end
+						local pok, pres, perr = safe_dofile(pp)
+						if _G then
+							_G.BMS_RADAR_TARGET_DB = nil
+							if is_luaj then _G.BMS_RADAR_SLIM_DB = nil end
+						end
+						if pok and type(pres) == "table" then
+							part_ok = true
+							loaded_parts = loaded_parts + 1
+							break
+						end
+						if perr then last_part_err = pp .. " => " .. perr end
+					end
+					if not part_ok and last_part_err then
+						derr = last_part_err
+					end
+					if is_luaj and collectgarbage then collectgarbage("step") end
+				end
+				if loaded_parts > 0 then
+					if is_luaj then
+						merged.by_sha256 = nil
+						merged.by_md5 = nil
+						if collectgarbage then collectgarbage("collect") end
+					end
+					return merged, nil, loaded_parts
+				end
+				return nil, derr or last_part_err, 0
+			end
+			if type(db.by_md5) == "table" or type(db.by_title) == "table" then
+				if is_luaj then
+					db.by_sha256 = nil
+					db.by_md5 = nil
+					if collectgarbage then collectgarbage("collect") end
+				end
+				return db, nil, 1
+			end
+			return nil, derr, 0
 		end
 
 		local radar_db = nil
 		local loaded_file = nil
+		local loaded_path = nil
+		local loaded_parts_cnt = 0
+		local last_load_err = nil
+		local first_open_err = nil
 
-		-- Priority 1: Load pre-generated Lua DB (zero pattern work, fast table load)
+		-- Priority 1: Load pre-generated Lua DB (supports both single and sharded manifest)
 		for _, fname in ipairs(lua_files) do
 			for _, p in ipairs(collect_candidates(fname)) do
-				local fh = io.open(p, "r")
-				if fh then
-					fh:close()
-					if is_luaj and _G then _G.BMS_RADAR_SLIM_DB = true end
-					local ok, db = pcall(dofile, p)
-					if is_luaj and _G then _G.BMS_RADAR_SLIM_DB = nil end
-					if ok and type(db) == "table" and (type(db.by_md5) == "table" or type(db.by_title) == "table") then
-						radar_db = db
-						if is_luaj then
-							radar_db.by_sha256 = nil
-							radar_db.by_md5 = nil
-							if collectgarbage then collectgarbage("collect") end
-						end
-						loaded_file = fname
-						break
+				local db, derr, pcnt = load_lua_db_at(p)
+				if derr then
+					if not first_open_err then first_open_err = p .. " => " .. derr end
+					if string.sub(derr, 1, 7) == "dofile:" or string.sub(derr, 1, 5) == "luaj:" then
+						last_load_err = p .. " => " .. derr
 					end
+				end
+				if db then
+					radar_db = db
+					loaded_file = fname
+					loaded_path = p
+					loaded_parts_cnt = pcnt
+					break
 				end
 			end
 			if radar_db then break end
@@ -219,23 +412,24 @@ local function load_chart(parts_position, use_bar)
 				by_title_notes = {},
 				by_title = {},
 			}
-			local fh = nil
+			local line_iter = nil
 			for _, fname in ipairs(csv_files) do
 				for _, p in ipairs(collect_candidates(fname)) do
-					fh = io.open(p, "r")
-					if fh then
+					line_iter = open_line_iter(p)
+					if line_iter then
 						loaded_file = fname
+						loaded_path = p
 						break
 					end
 				end
-				if fh then break end
+				if line_iter then break end
 			end
 
-			if fh then
+			if line_iter then
 				local col = nil
 				local max_needed_col = 0
 				local line_no = 0
-				for raw_line in fh:lines() do
+				for raw_line in line_iter do
 					line_no = line_no + 1
 					local line = trim_cr(raw_line)
 					if line_no == 1 then
@@ -303,21 +497,130 @@ local function load_chart(parts_position, use_bar)
 						end
 					end
 				end
-				fh:close()
+			end
+		end
+
+		-- Separated lightweight estimate DB (est_<source>.lua / est_<source>.csv, supports sharded)
+		local est_db = nil
+		local est_loaded_path = nil
+		local est_parts_cnt = 0
+		if not est_hide then
+			local est_lua_name = "est_" .. est_src_key .. ".lua"
+			for _, p in ipairs(collect_candidates(est_lua_name)) do
+				local db, _, pcnt = load_lua_db_at(p)
+				if db then
+					est_db = db
+					est_loaded_path = p
+					est_parts_cnt = pcnt
+					break
+				end
+			end
+			if not est_db then
+				local est_csv_name = "est_" .. est_src_key .. ".csv"
+				local eline_iter = nil
+				for _, p in ipairs(collect_candidates(est_csv_name)) do
+					eline_iter = open_line_iter(p)
+					if eline_iter then
+						est_loaded_path = p
+						break
+					end
+				end
+				if eline_iter then
+					est_db = {
+						by_sha256 = {},
+						by_md5 = {},
+						by_title_notes = {},
+						by_title = {},
+					}
+					local col = nil
+					local max_needed_col = 0
+					local line_no = 0
+					for raw_line in eline_iter do
+						line_no = line_no + 1
+						local line = trim_cr(raw_line)
+						if line_no == 1 then
+							if #line >= 3 and string.byte(line, 1) == 239 and string.byte(line, 2) == 187 and string.byte(line, 3) == 191 then
+								line = string.sub(line, 4)
+							end
+							local hdr = parse_csv_line_nopattern(line, nil)
+							col = {}
+							for idx, name in ipairs(hdr) do
+								col[name] = idx
+							end
+							local needed = {"sha256", "md5", "title", "notes_count", "est_level", "est_confidence", "bmsir_est_level", "bmsir_confidence", "est_easy", "est_easy_conf", "est_hard", "est_hard_conf"}
+							for _, k in ipairs(needed) do
+								if col[k] and col[k] > max_needed_col then max_needed_col = col[k] end
+							end
+							if max_needed_col == 0 then max_needed_col = nil end
+						elseif line ~= "" and col then
+							local row = parse_csv_line_nopattern(line, max_needed_col)
+							local est_idx = col["est_level"] or col["bmsir_est_level"]
+							local conf_idx = col["est_confidence"] or col["bmsir_confidence"]
+							local est_e_idx = col["est_easy"]
+							local est_h_idx = col["est_hard"]
+							local est_val = est_idx and trim_ws(row[est_idx] or "") or ""
+							local est_e_val = est_e_idx and trim_ws(row[est_e_idx] or "") or ""
+							local est_h_val = est_h_idx and trim_ws(row[est_h_idx] or "") or ""
+							if est_val ~= "" or est_e_val ~= "" or est_h_val ~= "" then
+								local eentry = {
+									est_val,
+									conf_idx and trim_ws(row[conf_idx] or "") or "",
+								}
+								if est_e_val ~= "" or est_h_val ~= "" then
+									eentry[3] = est_e_val
+									eentry[4] = col["est_easy_conf"] and trim_ws(row[col["est_easy_conf"]] or "") or ""
+									eentry[5] = est_h_val
+									eentry[6] = col["est_hard_conf"] and trim_ws(row[col["est_hard_conf"]] or "") or ""
+								end
+								if not is_luaj then
+									local sha = col["sha256"] and string.lower(row[col["sha256"]] or "") or ""
+									local md5 = col["md5"] and string.lower(row[col["md5"]] or "") or ""
+									if sha ~= "" then est_db.by_sha256[sha] = eentry end
+									if md5 ~= "" then est_db.by_md5[md5] = eentry end
+								end
+								local title = col["title"] and (row[col["title"]] or "") or ""
+								local nc = col["notes_count"] and tonumber(row[col["notes_count"]]) or nil
+								if title ~= "" then
+									if nc then
+										local tk = title .. "\t" .. tostring(math.floor(nc + 0.5))
+										if not est_db.by_title_notes[tk] then est_db.by_title_notes[tk] = eentry end
+									end
+									if not est_db.by_title[title] then est_db.by_title[title] = eentry end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+
+		if print then
+			if loaded_path then
+				local tcnt = 0
+				if radar_db and radar_db.by_title then
+					for _ in pairs(radar_db.by_title) do tcnt = tcnt + 1 end
+				end
+				print("[bms-radar] loaded=" .. tostring(loaded_path) .. " (parts=" .. tostring(loaded_parts_cnt) .. ") titles=" .. tostring(tcnt) .. " est=" .. tostring(est_loaded_path or "none") .. " (parts=" .. tostring(est_parts_cnt) .. ")")
+			else
+				local sample_cands = collect_candidates("radar.lua")
+				local head = {}
+				for i = 1, math.min(4, #sample_cands) do head[i] = sample_cands[i] end
+				local function probe_open(fname)
+					for _, p in ipairs(collect_candidates(fname)) do
+						local tf = io.open(p, "r")
+						if tf then tf:close(); return "OK(" .. p .. ")" end
+					end
+					return "NIL"
+				end
+				print("[bms-radar] DB NOT FOUND! probe[.gitkeep=" .. probe_open(".gitkeep") .. ", est_komasan.lua=" .. probe_open("est_komasan.lua") .. "] err=" .. tostring(last_load_err or first_open_err) .. " tried=" .. table.concat(head, " | "))
 			end
 		end
 
 		local est_source_label = ""
 		if not est_hide then
-			if loaded_file == "radar_komasan.lua" or loaded_file == "radar_komasan.csv" then
+			if est_src_key == "komasan" then
 				est_source_label = "komasan EST"
-			elseif loaded_file == "radar_walkure.lua" or loaded_file == "radar_walkure.csv" then
-				est_source_label = "walkure EST"
-			elseif loaded_file == "radar_keiz.lua" or loaded_file == "radar_keiz.csv" then
-				est_source_label = "keiz EST"
-			elseif est_opt == OP_EST_KOMASAN then
-				est_source_label = "komasan EST"
-			elseif est_opt == OP_EST_WALKURE then
+			elseif est_src_key == "walkure" then
 				est_source_label = "walkure EST"
 			else
 				est_source_label = "keiz EST"
@@ -480,9 +783,36 @@ local function load_chart(parts_position, use_bar)
 						current.est_hard = ""
 						current.est_level = ""
 					else
-						local est_n = format_est_str(entry[11], entry[12])
-						local est_e = format_est_str(entry[13], entry[14])
-						local est_h = format_est_str(entry[15], entry[16])
+						local e_n_raw, e_nc_raw, e_e_raw, e_ec_raw, e_h_raw, e_hc_raw = nil, nil, nil, nil, nil, nil
+						if est_db then
+							local est_entry = nil
+							if sha ~= "" and est_db.by_sha256 then
+								est_entry = est_db.by_sha256[sha]
+							end
+							if not est_entry and md5 ~= "" and est_db.by_md5 then
+								est_entry = est_db.by_md5[md5]
+							end
+							if not est_entry and title ~= "" then
+								if nc >= 0 and est_db.by_title_notes then
+									est_entry = est_db.by_title_notes[title .. "\t" .. tostring(nc)]
+								end
+								if not est_entry and est_db.by_title then
+									est_entry = est_db.by_title[title]
+								end
+							end
+							if est_entry then
+								e_n_raw, e_nc_raw = est_entry[1], est_entry[2]
+								e_e_raw, e_ec_raw = est_entry[3], est_entry[4]
+								e_h_raw, e_hc_raw = est_entry[5], est_entry[6]
+							end
+						else
+							e_n_raw, e_nc_raw = entry[11], entry[12]
+							e_e_raw, e_ec_raw = entry[13], entry[14]
+							e_h_raw, e_hc_raw = entry[15], entry[16]
+						end
+						local est_n = format_est_str(e_n_raw, e_nc_raw)
+						local est_e = format_est_str(e_e_raw, e_ec_raw)
+						local est_h = format_est_str(e_h_raw, e_hc_raw)
 						if est_e ~= "" or est_h ~= "" then
 							current.has_multi = true
 							current.est_easy = est_e

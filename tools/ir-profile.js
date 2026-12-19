@@ -8,12 +8,34 @@ const { DatabaseSync } = require("node:sqlite");
 
 const DEFAULT_CONFIG_PATH = path.join(__dirname, ".ir-profile-config.json");
 const DEFAULT_CACHE_PATH = path.join(__dirname, ".ir-profile-cache.json");
-const DEFAULT_OUT_LUA = path.resolve(__dirname, "..", "data", "ir_profile.lua");
 const DEFAULT_LIBRARY_DB = path.join(
   process.env.APPDATA || path.resolve(__dirname, "..", "..", "..", "..", "..", ".."),
   "BMZ Player",
   "library.db"
 );
+
+function resolveDefaultOutLua() {
+  try {
+    const guiPath = path.join(__dirname, "gui-config.json");
+    if (fs.existsSync(guiPath)) {
+      const cfg = JSON.parse(fs.readFileSync(guiPath, "utf8"));
+      if (cfg && cfg.skinDir && String(cfg.skinDir).trim()) {
+        return path.join(String(cfg.skinDir).trim(), "customize", "advanced", "bms-radar", "data", "ir_profile.lua");
+      }
+      if (cfg && cfg.csvPath && String(cfg.csvPath).trim()) {
+        return path.join(path.dirname(String(cfg.csvPath).trim()), "ir_profile.lua");
+      }
+    }
+  } catch {}
+  // Legacy layout: <skinDir>/customize/advanced/bms-radar/tools
+  const parentName = path.basename(path.resolve(__dirname, "..")).toLowerCase();
+  if (parentName === "bms-radar") {
+    return path.resolve(__dirname, "..", "data", "ir_profile.lua");
+  }
+  const appData = process.env.APPDATA || path.join(process.env.USERPROFILE || "", "AppData", "Roaming");
+  return path.join(appData, "BMZ Player", "skins", "mz-select", "customize", "advanced", "bms-radar", "data", "ir_profile.lua");
+}
+const DEFAULT_OUT_LUA = resolveDefaultOutLua();
 
 const DEFAULT_CONFIG = {
   rianir: {

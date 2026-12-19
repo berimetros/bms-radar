@@ -8,8 +8,47 @@ const { DatabaseSync } = require("node:sqlite");
 const { computeScoresFromRaw } = require("./analyzer");
 const { verifyCsvIntegrity } = require("./integrity");
 
-const MZ_SELECT_DIR = path.resolve(__dirname, "..", "data");
 const GUI_CONFIG_PATH = path.join(__dirname, "gui-config.json");
+
+function findSkinDirInBase(skinsBase) {
+  if (!skinsBase || !fs.existsSync(skinsBase)) return "";
+  for (const name of ["mz-select", "m_select", "m-select"]) {
+    const cand = path.join(skinsBase, name);
+    if (fs.existsSync(path.join(cand, "customize", "advanced", "bms-radar"))) return cand;
+  }
+  try {
+    for (const ent of fs.readdirSync(skinsBase, { withFileTypes: true })) {
+      if (!ent.isDirectory()) continue;
+      const cand = path.join(skinsBase, ent.name);
+      if (fs.existsSync(path.join(cand, "customize", "advanced", "bms-radar"))) return cand;
+    }
+  } catch {}
+  return "";
+}
+
+function detectDefaultRadarDir(guiCfg, engine, songDbPath) {
+  if (guiCfg && guiCfg.skinDir && String(guiCfg.skinDir).trim()) {
+    return path.join(String(guiCfg.skinDir).trim(), "customize", "advanced", "bms-radar", "data");
+  }
+  if (guiCfg && guiCfg.csvPath && String(guiCfg.csvPath).trim()) {
+    return path.dirname(String(guiCfg.csvPath).trim());
+  }
+  const legacyData = path.resolve(__dirname, "..", "data");
+  if (
+    path.basename(path.resolve(__dirname, "..")).toLowerCase() === "bms-radar" &&
+    fs.existsSync(legacyData)
+  ) {
+    return legacyData;
+  }
+  if (engine === "beatoraja" && songDbPath) {
+    const s = findSkinDirInBase(path.join(path.dirname(songDbPath), "skin"));
+    if (s) return path.join(s, "customize", "advanced", "bms-radar", "data");
+  }
+  const appData = process.env.APPDATA || path.join(process.env.USERPROFILE || "", "AppData", "Roaming");
+  const bm = findSkinDirInBase(path.join(appData, "BMZ Player", "skins"));
+  if (bm) return path.join(bm, "customize", "advanced", "bms-radar", "data");
+  return path.join(appData, "BMZ Player", "skins", "mz-select", "customize", "advanced", "bms-radar", "data");
+}
 
 function findBeatorajaRootFromTools() {
   let cur = __dirname;
@@ -88,10 +127,12 @@ function detectDefaultEnv() {
   if (!scoreDbPath) {
     scoreDbPath = path.join(appData, "BMZ Player", "profiles", "default", "score.db");
   }
-  return { engine, songDbPath, scoreDbPath };
+  const radarDir = detectDefaultRadarDir(guiCfg, engine, songDbPath);
+  return { engine, songDbPath, scoreDbPath, radarDir };
 }
 
 const DEFAULT_ENV = detectDefaultEnv();
+const MZ_SELECT_DIR = DEFAULT_ENV.radarDir;
 const DEFAULT_OUT_HTML = path.join(__dirname, "play-report.html");
 
 const BPM_BANDS = [
@@ -249,9 +290,20 @@ function loadRadarCsv(csvPath) {
     if (hasRaw) {
       const expected = computeScoresFromRaw(raw);
       for (const ax of AXES) {
-        if (Math.abs((expected[ax.key] || 0) - (scores[ax.key] || 0)) > 1) {
-          tampered = true;
-          break;
+        const sc = scores[ax.key] || 0;
+        const exp = expected[ax.key] || 0;
+        if (Math.abs(exp - sc) > 1) {
+          // Account for toFixed(4) serialization rounding (+/- 0.00005) on steep low-end curves (e.g. jack pCore=0.26)
+          const rawLo = { ...raw, [ax.key]: Math.max(0, (raw[ax.key] || 0) - 0.000055) };
+          const rawHi = { ...raw, [ax.key]: (raw[ax.key] || 0) + 0.000055 };
+          const expLo = computeScoresFromRaw(rawLo)[ax.key] || 0;
+          const expHi = computeScoresFromRaw(rawHi)[ax.key] || 0;
+          const lo = Math.min(expLo, expHi, exp) - 1;
+          const hi = Math.max(expLo, expHi, exp) + 1;
+          if (sc < lo || sc > hi) {
+            tampered = true;
+            break;
+          }
         }
       }
     }
@@ -294,15 +346,16 @@ function loadEstOverlay(csvPath) {
     const row = parseCsvRow(line);
     const sha = (row[col.sha256] || "").trim().toLowerCase();
     if (!sha || map.has(sha)) continue;
-    const estNorm = parseEstNum(row[col.bmsir_est_level]);
+    const estNorm = parseEstNum(row[col.est_level !== undefined ? col.est_level : col.bmsir_est_level]);
     const estEasy = parseEstNum(row[col.est_easy]);
     const estHard = parseEstNum(row[col.est_hard]);
     if (estNorm === null && estEasy === null && estHard === null) continue;
+    const confCol = col.est_confidence !== undefined ? col.est_confidence : col.bmsir_confidence;
     map.set(sha, {
       normal: estNorm !== null ? estNorm : estEasy !== null ? estEasy : estHard,
       easy: estEasy !== null ? estEasy : estNorm,
       hard: estHard !== null ? estHard : estNorm,
-      conf: (row[col.bmsir_confidence] || "").trim(),
+      conf: (row[confCol] || "").trim(),
     });
   }
   return map;
@@ -931,6 +984,7 @@ function aggregatePlays(rows, radarMain, komasanMap, walkureMap, keizMap, bpmMap
     const prevLamp = entry ? entry.bestLamp : 0;
     const prevEx = entry ? entry.bestEx : 0;
     const prevMinBp = entry ? entry.minBp : Number.POSITIVE_INFINITY;
+    const prevBpEligible = entry ? Boolean(entry.bpEligible) : false;
     const isLampUp = lamp > prevLamp && lamp >= 3;
     const isScoreUp = prevEx > 0 && ex > prevEx;
     const bpEligible = Number.isFinite(bp) && bp >= 0 && (lamp >= 3 || (totalNotes > 0 && fAll + sAll >= totalNotes * 0.85));
@@ -1079,6 +1133,7 @@ function aggregatePlays(rows, radarMain, komasanMap, walkureMap, keizMap, bpmMap
           startLamp: prevLamp,
           startEx: prevEx,
           startMinBp: prevMinBp,
+          startBpEligible: prevBpEligible,
           endLamp: prevLamp,
           endEx: prevEx,
           endRate: prevEx > 0 && totalNotes > 0 ? (prevEx / (totalNotes * 2)) * 100 : 0,
@@ -1271,10 +1326,26 @@ function aggregatePlays(rows, radarMain, komasanMap, walkureMap, keizMap, bpmMap
     };
   }
 
+  const dayRollbackMap = new Map();
+  for (const ymd of sortedDays) {
+    const d = daily.get(ymd);
+    const rb = new Map();
+    for (const [sha, cs] of d.chartSummary.entries()) {
+      rb.set(sha, {
+        startLamp: cs.startLamp,
+        startEx: cs.startEx,
+        startMinBp: Number.isFinite(cs.startMinBp) ? cs.startMinBp : -1,
+        startBpEligible: Boolean(cs.startBpEligible),
+      });
+    }
+    dayRollbackMap.set(ymd, rb);
+  }
+
   return {
     byChart,
     monthlyArr,
     dailyMap: dailyMapObj,
+    dayRollbackMap,
     latestPlayDate: sortedDays.length > 0 ? sortedDays[sortedDays.length - 1] : null,
   };
 }
@@ -1634,6 +1705,76 @@ function computePlayerSkill(charts, integrityInfo) {
     totalScore: +(scoreSum / AXES.length).toFixed(1),
     axes: axesOut,
   };
+}
+
+function attachDailySkillDeltas(charts, currentSkill, dailyMap, dayRollbackMap, latestPlayDate, maxDays = 90) {
+  if (!currentSkill || !dailyMap || !dayRollbackMap) return;
+  const sortedDays = Object.keys(dailyMap).sort();
+  if (sortedDays.length === 0) return;
+
+  const workCharts = charts.map((c) => ({ ...c }));
+  const bySha = new Map();
+  for (let i = 0; i < workCharts.length; i++) {
+    bySha.set(workCharts[i].sha256, workCharts[i]);
+  }
+
+  let curSkill = currentSkill;
+  const startIdx = Math.max(0, sortedDays.length - maxDays);
+  for (let di = sortedDays.length - 1; di >= startIdx; di--) {
+    const ymd = sortedDays[di];
+    const rb = dayRollbackMap.get(ymd);
+    if (!rb || rb.size === 0) continue;
+
+    let changedEligible = false;
+    for (const [sha, snap] of rb.entries()) {
+      const c = bySha.get(sha);
+      if (!c) continue;
+      const newRate = snap.startEx > 0 && c.totalNotes > 0 ? (snap.startEx / (c.totalNotes * 2)) * 100 : 0;
+      if (
+        c.skillEligible &&
+        !c.tampered &&
+        (c.bestLamp !== snap.startLamp ||
+          Math.abs(c.bestRate - newRate) > 1e-4 ||
+          c.minBp !== snap.startMinBp ||
+          c.bpEligible !== snap.startBpEligible)
+      ) {
+        changedEligible = true;
+      }
+      c.bestLamp = snap.startLamp;
+      c.bestRate = newRate;
+      c.minBp = snap.startMinBp;
+      c.bpEligible = snap.startBpEligible;
+    }
+
+    if (!changedEligible) continue;
+    const prevSkill = computePlayerSkill(workCharts, null);
+    const dc = +(curSkill.totalClear - prevSkill.totalClear).toFixed(1);
+    const ds = +(curSkill.totalScore - prevSkill.totalScore).toFixed(1);
+    const axc = [];
+    const axs = [];
+    let anyAxisChanged = false;
+    for (let ai = 0; ai < AXES.length; ai++) {
+      const dca = +(curSkill.axes[ai].clearSkill - prevSkill.axes[ai].clearSkill).toFixed(1);
+      const dsa = +(curSkill.axes[ai].scoreSkill - prevSkill.axes[ai].scoreSkill).toFixed(1);
+      axc.push(dca);
+      axs.push(dsa);
+      if (dca !== 0 || dsa !== 0) anyAxisChanged = true;
+    }
+
+    if (dc !== 0 || ds !== 0 || anyAxisChanged) {
+      dailyMap[ymd].sd = { dc, ds, axc, axs };
+    }
+    if (ymd === latestPlayDate) {
+      currentSkill.deltaDate = ymd;
+      currentSkill.deltaClear = dc;
+      currentSkill.deltaScore = ds;
+      for (let ai = 0; ai < AXES.length; ai++) {
+        currentSkill.axes[ai].deltaClear = axc[ai];
+        currentSkill.axes[ai].deltaScore = axs[ai];
+      }
+    }
+    curSkill = prevSkill;
+  }
 }
 
 function buildSourceAnalysis(charts, sourceKey) {
@@ -3322,10 +3463,32 @@ function renderSelectedDay() {
 
   if (info.ax) {
     const pairs = AXES.map((a, i) => ({ a, v: info.ax[i] })).sort((x, y) => y.v - x.v);
-    axEl.innerHTML = '<span style="font-size:11px;color:var(--muted);align-self:center;">この日の選曲上位軸:</span>' +
+    let axHtml = '<span style="font-size:11px;color:var(--muted);align-self:center;">この日の選曲上位軸:</span>' +
       pairs.slice(0, 5).map(p =>
         '<span class="day-ax-chip"><span style="color:' + p.a.color + ';font-weight:700;">' + esc(p.a.label) + '</span> ' + p.v + '</span>'
       ).join("");
+    if (info.sd && (info.sd.dc !== 0 || info.sd.ds !== 0 || (info.sd.axc && info.sd.axc.some(v => v !== 0)) || (info.sd.axs && info.sd.axs.some(v => v !== 0)))) {
+      const fmtD = (v) => (v > 0 ? "+" : "") + v.toFixed(1);
+      const parts = [];
+      if (info.sd.dc !== 0) parts.push('<span style="color:' + (info.sd.dc > 0 ? 'var(--green)' : 'var(--red)') + ';font-weight:700;">クリア(' + fmtD(info.sd.dc) + ')</span>');
+      if (info.sd.ds !== 0) parts.push('<span style="color:' + (info.sd.ds > 0 ? 'var(--accent)' : 'var(--red)') + ';font-weight:700;">スコア(' + fmtD(info.sd.ds) + ')</span>');
+      const axChips = [];
+      for (let i = 0; i < AXES.length; i++) {
+        const dc = info.sd.axc ? info.sd.axc[i] : 0;
+        const ds = info.sd.axs ? info.sd.axs[i] : 0;
+        if (dc !== 0 || ds !== 0) {
+          const sub = [];
+          if (dc !== 0) sub.push('<span style="color:' + (dc > 0 ? 'var(--green)' : 'var(--red)') + '">C' + fmtD(dc) + '</span>');
+          if (ds !== 0) sub.push('<span style="color:' + (ds > 0 ? 'var(--accent)' : 'var(--red)') + '">S' + fmtD(ds) + '</span>');
+          axChips.push('<span class="day-ax-chip"><span style="color:' + AXES[i].color + ';font-weight:700;">' + esc(AXES[i].label) + '</span> ' + sub.join(' ') + '</span>');
+        }
+      }
+      axHtml += '<div style="width:100%;display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center;">' +
+        '<span style="font-size:11px;color:var(--muted);">スキル変動:</span>' +
+        (parts.length ? '<span class="day-ax-chip">' + parts.join(' / ') + '</span>' : '') +
+        axChips.join("") + '</div>';
+    }
+    axEl.innerHTML = axHtml;
   } else {
     axEl.innerHTML = "";
   }
@@ -3408,9 +3571,18 @@ function renderPlayerSkill() {
       : (isMod ? ("⚠ 改変検知" + (ig.tamperedRows > 0 ? (" (" + ig.tamperedRows + "件不一致)") : "")) : (ig.status === "formula_mismatch" ? "△ 計算式更新あり" : "△ 未署名CSV"));
     igHtml = '<div class="day-kpi" style="flex:1;min-width:165px;"><div class="dk-l">データ整合性 / 計算式指紋</div><div class="dk-v" style="color:' + col + ';font-size:15px;">' + label + '</div><div style="font-size:10.5px;color:var(--muted);margin-top:2px;">Formula: ' + esc(ig.formula || "-") + '</div></div>';
   }
+  const fmtSkillDelta = (d, posCol, sizePx) => {
+    if (typeof d !== "number" || !Number.isFinite(d) || d === 0) return "";
+    const col = d > 0 ? posCol : "var(--red)";
+    const sign = d > 0 ? "+" : "";
+    return ' <span style="font-size:' + sizePx + 'px;font-weight:700;color:' + col + ';">(' + sign + d.toFixed(1) + ')</span>';
+  };
+  const deltaSub = ps.deltaDate && ((ps.deltaClear || 0) !== 0 || (ps.deltaScore || 0) !== 0)
+    ? '<div style="font-size:10.5px;color:var(--muted);margin-top:2px;">' + esc(ps.deltaDate) + ' 更新分</div>'
+    : '';
   document.getElementById("skillTotalsRow").innerHTML =
-    '<div class="day-kpi" style="flex:1;min-width:140px;"><div class="dk-l">総合クリア力 (10軸平均)</div><div class="dk-v" style="color:var(--green);font-size:21px;">' + ps.totalClear.toFixed(1) + '</div></div>' +
-    '<div class="day-kpi" style="flex:1;min-width:140px;"><div class="dk-l">総合スコア力 (10軸平均)</div><div class="dk-v" style="color:var(--accent);font-size:21px;">' + ps.totalScore.toFixed(1) + '</div></div>' +
+    '<div class="day-kpi" style="flex:1;min-width:140px;"><div class="dk-l">総合クリア力 (10軸平均)</div><div class="dk-v" style="color:var(--green);font-size:21px;">' + ps.totalClear.toFixed(1) + fmtSkillDelta(ps.deltaClear, "var(--green)", 13) + '</div>' + deltaSub + '</div>' +
+    '<div class="day-kpi" style="flex:1;min-width:140px;"><div class="dk-l">総合スコア力 (10軸平均)</div><div class="dk-v" style="color:var(--accent);font-size:21px;">' + ps.totalScore.toFixed(1) + fmtSkillDelta(ps.deltaScore, "var(--accent)", 13) + '</div>' + deltaSub + '</div>' +
     igHtml;
 
   // 10-axis Skill Radar SVG (0..500 scale matching chart radar)
@@ -3462,10 +3634,10 @@ function renderPlayerSkill() {
     const meta = ' title="スコア基準レート ' + (a.scoreRefRate || 88.89).toFixed(2) + '% (IR実測)"';
     return '<tr data-ax="' + a.key + '"' + selStyle + meta + '>' +
       '<td><span class="axis-tag" style="background:' + a.color + '">' + esc(a.label) + '</span> <span style="color:var(--muted);font-size:10px;">基準 ' + (a.scoreRefRate || 88.9).toFixed(1) + '%</span></td>' +
-      '<td class="num" style="color:var(--green);font-weight:800;">' + a.clearSkill.toFixed(1) + '</td>' +
+      '<td class="num" style="color:var(--green);font-weight:800;">' + a.clearSkill.toFixed(1) + fmtSkillDelta(a.deltaClear, "var(--green)", 11) + '</td>' +
       '<td class="num" style="color:var(--muted);">' + a.clearLamp.toFixed(1) + '</td>' +
       '<td class="num" style="color:#ffc273;">+' + a.clearBp.toFixed(1) + '</td>' +
-      '<td class="num" style="color:var(--accent);font-weight:800;">' + a.scoreSkill.toFixed(1) + '</td>' +
+      '<td class="num" style="color:var(--accent);font-weight:800;">' + a.scoreSkill.toFixed(1) + fmtSkillDelta(a.deltaScore, "var(--accent)", 11) + '</td>' +
       '</tr>';
   }).join("");
   tbody.querySelectorAll("tr[data-ax]").forEach(tr => {
@@ -3694,9 +3866,14 @@ function main() {
   console.log(
     `[INFO] Radar integrity: status=${radarIntegrity.status} (file=${radarIntegrity.fileStatus}, formula=${radarIntegrity.formula}, tamperedRows=${tamperedRows}/${radarMain.size})`
   );
-  const komasanMap = loadEstOverlay(path.join(args.radarDir, "radar_komasan.csv"));
-  const walkureMap = loadEstOverlay(path.join(args.radarDir, "radar_walkure.csv"));
-  const keizMap = loadEstOverlay(path.join(args.radarDir, "radar_keiz.csv"));
+  const loadEstSource = (src) => {
+    const newPath = path.join(args.radarDir, `est_${src}.csv`);
+    if (fs.existsSync(newPath)) return loadEstOverlay(newPath);
+    return loadEstOverlay(path.join(args.radarDir, `radar_${src}.csv`));
+  };
+  const komasanMap = loadEstSource("komasan");
+  const walkureMap = loadEstSource("walkure");
+  const keizMap = loadEstSource("keiz");
   const bpmMap = loadBpmMapFromBmzDb(args.bmzDbPath);
   const tableLabels = loadTableLabelMapsFromBmzDb(args.bmzDbPath);
   console.log(
@@ -3706,7 +3883,7 @@ function main() {
   console.log(`[INFO] Reading ${scoreDbPath}...`);
   const { engine, playerStats, rows, beatorajaBest, dailyKeystrokesOverride } = loadScoreDb(scoreDbPath);
   console.log(`[INFO] Detected score DB engine: ${engine}`);
-  const { byChart, monthlyArr, dailyMap, latestPlayDate } = aggregatePlays(
+  const { byChart, monthlyArr, dailyMap, dayRollbackMap, latestPlayDate } = aggregatePlays(
     rows,
     radarMain,
     komasanMap,
@@ -3791,6 +3968,7 @@ function main() {
     walkure: buildSourceAnalysis(charts, "walkure"),
   };
   const playerSkill = computePlayerSkill(charts, radarIntegrity);
+  attachDailySkillDeltas(charts, playerSkill, dailyMap, dayRollbackMap, latestPlayDate, 90);
 
   // Compact chart list for embedded browser table
   const compactCharts = charts.map((c) => ({

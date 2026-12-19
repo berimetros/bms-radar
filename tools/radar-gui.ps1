@@ -10,21 +10,89 @@ Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$PluginRoot = Split-Path -Parent $ScriptDir
-$AdvancedDir = Split-Path -Parent $PluginRoot
-$EnableTxtPath = Join-Path $AdvancedDir "enable.txt"
-$DataDir = Join-Path $PluginRoot "data"
-if (-not (Test-Path -LiteralPath $DataDir)) { New-Item -ItemType Directory -Path $DataDir -Force | Out-Null }
 $CliPath = Join-Path $ScriptDir "cli.js"
 $ConfigPath = Join-Path $ScriptDir "gui-config.json"
 $IrProfileConfigPath = Join-Path $ScriptDir ".ir-profile-config.json"
-$DefaultCsvPath = Join-Path $DataDir "radar.csv"
-$DefaultKomasanCsvPath = Join-Path $DataDir "radar_komasan.csv"
-$DefaultWalkureCsvPath = Join-Path $DataDir "radar_walkure.csv"
-$DefaultKeizCsvPath = Join-Path $DataDir "radar_keiz.csv"
 $BmzAppDataDir = Join-Path $env:APPDATA "BMZ Player"
 $BmzConfigPath = Join-Path $BmzAppDataDir "config.toml"
 $DefaultBmzDbPath = Join-Path $BmzAppDataDir "library.db"
+
+function Find-SkinDirInRoot {
+    param([string]$SkinsBase)
+    if ([string]::IsNullOrWhiteSpace($SkinsBase) -or -not (Test-Path -LiteralPath $SkinsBase -PathType Container)) {
+        return ""
+    }
+    # Priority 1: folder already containing customize\advanced\bms-radar
+    foreach ($name in @("mz-select", "m_select", "m-select")) {
+        $cand = Join-Path $SkinsBase $name
+        if (Test-Path -LiteralPath (Join-Path $cand "customize\advanced\bms-radar") -PathType Container) {
+            return $cand
+        }
+    }
+    # Priority 2: any subfolder containing customize\advanced\bms-radar
+    try {
+        foreach ($d in (Get-ChildItem -LiteralPath $SkinsBase -Directory -ErrorAction SilentlyContinue)) {
+            if (Test-Path -LiteralPath (Join-Path $d.FullName "customize\advanced\bms-radar") -PathType Container) {
+                return $d.FullName
+            }
+        }
+    } catch {}
+    # Priority 3: standard folder names
+    foreach ($name in @("mz-select", "m_select", "m-select")) {
+        $cand = Join-Path $SkinsBase $name
+        if (Test-Path -LiteralPath $cand -PathType Container) {
+            return $cand
+        }
+    }
+    return ""
+}
+
+function Detect-SkinDirFromScript {
+    # Legacy layout: <skinDir>\customize\advanced\bms-radar\tools
+    $p1 = Split-Path -Parent $ScriptDir
+    if ($p1 -and (Split-Path -Leaf $p1) -ieq "bms-radar") {
+        $p2 = Split-Path -Parent $p1
+        if ($p2 -and (Split-Path -Leaf $p2) -ieq "advanced") {
+            $p3 = Split-Path -Parent $p2
+            if ($p3 -and (Split-Path -Leaf $p3) -ieq "customize") {
+                return (Split-Path -Parent $p3)
+            }
+        }
+    }
+    return ""
+}
+
+function Resolve-SkinDirForEngine {
+    param([string]$Engine, [string]$SongDbPath = "")
+    if ($Engine -eq "beatoraja") {
+        $bRoot = if (-not [string]::IsNullOrWhiteSpace($SongDbPath)) { Split-Path -Parent $SongDbPath } else { $DetectedBeatorajaRoot }
+        if (-not [string]::IsNullOrWhiteSpace($bRoot)) {
+            $found = Find-SkinDirInRoot (Join-Path $bRoot "skin")
+            if ($found -ne "") { return $found }
+            return (Join-Path $bRoot "skin\m_select")
+        }
+        return ""
+    }
+    $bmzFound = Find-SkinDirInRoot (Join-Path $BmzAppDataDir "skins")
+    if ($bmzFound -ne "") { return $bmzFound }
+    return (Join-Path $BmzAppDataDir "skins\mz-select")
+}
+
+function Get-DataDirFromSkinDir {
+    param([string]$SkinDir)
+    if (-not [string]::IsNullOrWhiteSpace($SkinDir)) {
+        return (Join-Path $SkinDir "customize\advanced\bms-radar\data")
+    }
+    return (Join-Path (Split-Path -Parent $ScriptDir) "data")
+}
+
+function Get-EnableTxtFromSkinDir {
+    param([string]$SkinDir)
+    if (-not [string]::IsNullOrWhiteSpace($SkinDir)) {
+        return (Join-Path $SkinDir "customize\advanced\enable.txt")
+    }
+    return ""
+}
 
 function Find-BeatorajaRootFromScript {
     $cur = $ScriptDir
@@ -104,6 +172,13 @@ $DefaultScoreDbPath = if ($DefaultEngine -eq "beatoraja") {
 } else {
     Find-LatestScoreDb (Join-Path $BmzAppDataDir "profiles")
 }
+$ScriptSkinDir = Detect-SkinDirFromScript
+$DefaultSkinDir = if ($ScriptSkinDir -ne "") { $ScriptSkinDir } else { Resolve-SkinDirForEngine -Engine $DefaultEngine -SongDbPath $DefaultSongDbPath }
+$DataDir = Get-DataDirFromSkinDir $DefaultSkinDir
+$DefaultCsvPath = Join-Path $DataDir "radar.csv"
+$DefaultKomasanCsvPath = Join-Path $DataDir "radar_komasan.csv"
+$DefaultWalkureCsvPath = Join-Path $DataDir "radar_walkure.csv"
+$DefaultKeizCsvPath = Join-Path $DataDir "radar_keiz.csv"
 
 function Normalize-FolderPath {
     param([string]$PathText)
@@ -192,13 +267,14 @@ function Find-NodeExe {
 function Load-GuiConfig {
     $cfg = @{
         engine = $DefaultEngine
+        skinDir = $DefaultSkinDir
         songDbPath = $DefaultSongDbPath
         scoreDbPath = $DefaultScoreDbPath
         folders = @()
         csvPath = $DefaultCsvPath
         mergeMode = $true
         useBmzDb = $true
-        estSource = "all"
+        estSource = "komasan"
     }
     if (Test-Path -LiteralPath $ConfigPath -PathType Leaf) {
         try {
@@ -207,6 +283,9 @@ function Load-GuiConfig {
             if ($obj.PSObject.Properties.Match("engine").Count -gt 0 -and $obj.engine) {
                 $en = ([string]$obj.engine).Trim().ToLower()
                 if ($en -in @("bmz", "beatoraja")) { $cfg.engine = $en }
+            }
+            if ($obj.PSObject.Properties.Match("skinDir").Count -gt 0 -and $obj.skinDir) {
+                $cfg.skinDir = Normalize-FolderPath ([string]$obj.skinDir)
             }
             if ($obj.PSObject.Properties.Match("songDbPath").Count -gt 0 -and $obj.songDbPath) {
                 $cfg.songDbPath = [string]$obj.songDbPath
@@ -242,17 +321,19 @@ function Load-GuiConfig {
 function Save-GuiConfig {
     param(
         [string]$Engine = "bmz",
+        [string]$SkinDir = "",
         [string]$SongDbPath = "",
         [string]$ScoreDbPath = "",
         [string[]]$Folders,
         [string]$CsvPath,
         [bool]$MergeMode,
         [bool]$UseBmzDb = $true,
-        [string]$EstSource = "all"
+        [string]$EstSource = "komasan"
     )
     try {
         $obj = [ordered]@{
             engine = $Engine
+            skinDir = $SkinDir
             songDbPath = $SongDbPath
             scoreDbPath = $ScoreDbPath
             folders = @($Folders)
@@ -341,11 +422,12 @@ function Save-IrProfileConfig {
 }
 
 function Get-IrPartsEnabled {
-    if (-not (Test-Path -LiteralPath $EnableTxtPath -PathType Leaf)) {
+    param([string]$EnablePath)
+    if ([string]::IsNullOrWhiteSpace($EnablePath) -or -not (Test-Path -LiteralPath $EnablePath -PathType Leaf)) {
         return $false
     }
     try {
-        $lines = [System.IO.File]::ReadAllLines($EnableTxtPath, [System.Text.Encoding]::UTF8)
+        $lines = [System.IO.File]::ReadAllLines($EnablePath, [System.Text.Encoding]::UTF8)
         foreach ($raw in $lines) {
             $t = $raw.Trim().Replace('\', '/')
             if ($t -ieq "bms-radar/parts.lua") {
@@ -357,12 +439,12 @@ function Get-IrPartsEnabled {
 }
 
 function Set-IrPartsEnabled {
-    param([bool]$Enabled)
-    if (-not (Test-Path -LiteralPath $EnableTxtPath -PathType Leaf)) {
+    param([string]$EnablePath, [bool]$Enabled)
+    if ([string]::IsNullOrWhiteSpace($EnablePath) -or -not (Test-Path -LiteralPath $EnablePath -PathType Leaf)) {
         return
     }
     try {
-        $rawText = [System.IO.File]::ReadAllText($EnableTxtPath, [System.Text.Encoding]::UTF8)
+        $rawText = [System.IO.File]::ReadAllText($EnablePath, [System.Text.Encoding]::UTF8)
         $eol = if ($rawText.Contains("`r`n")) { "`r`n" } else { "`n" }
         $lines = [System.Collections.Generic.List[string]]::new()
         foreach ($line in ($rawText -split "`r?`n")) {
@@ -375,11 +457,32 @@ function Set-IrPartsEnabled {
             $lines.RemoveAt($lines.Count - 1)
         }
         if ($Enabled) {
-            $lines.Add("bms-radar/parts.lua")
+            $insertIdx = -1
+            for ($i = 0; $i -lt $lines.Count; $i++) {
+                $t = $lines[$i].Trim().Replace('\', '/')
+                if ($t -ieq "default_chart/parts.lua") {
+                    $insertIdx = $i + 1
+                    break
+                }
+            }
+            if ($insertIdx -lt 0) {
+                for ($i = 0; $i -lt $lines.Count; $i++) {
+                    $t = $lines[$i].Trim().Replace('\', '/')
+                    if ($t -imatch "^default_optionpanel") {
+                        $insertIdx = $i
+                        break
+                    }
+                }
+            }
+            if ($insertIdx -ge 0) {
+                $lines.Insert($insertIdx, "bms-radar/parts.lua")
+            } else {
+                $lines.Add("bms-radar/parts.lua")
+            }
         }
         $outText = [string]::Join($eol, $lines)
         if ($rawText.EndsWith("`n")) { $outText += $eol }
-        [System.IO.File]::WriteAllText($EnableTxtPath, $outText, [System.Text.UTF8Encoding]::new($false))
+        [System.IO.File]::WriteAllText($EnablePath, $outText, [System.Text.UTF8Encoding]::new($false))
     } catch {
         # Ignore write error
     }
@@ -416,64 +519,83 @@ $tabSettings.SuspendLayout()
 # === Tab 2: Settings ===
 # A. Engine & DB Settings Group
 $grpEngine = New-Object System.Windows.Forms.GroupBox
-$grpEngine.Text = "1. 使用本体・DB設定（BMZ Player / beatoraja・LR2oraja 共通）"
+$grpEngine.Text = "1. 使用本体・スキン・DB設定（BMZ Player / beatoraja・LR2oraja 共通）"
 $grpEngine.Location = New-Object System.Drawing.Point(10, 10)
-$grpEngine.Size = New-Object System.Drawing.Size(652, 114)
+$grpEngine.Size = New-Object System.Drawing.Size(652, 142)
 $grpEngine.Anchor = "Top,Left,Right"
 $tabSettings.Controls.Add($grpEngine)
 
 $lblEngine = New-Object System.Windows.Forms.Label
 $lblEngine.Text = "使用本体:"
 $lblEngine.Location = New-Object System.Drawing.Point(12, 26)
-$lblEngine.Size = New-Object System.Drawing.Size(74, 20)
+$lblEngine.Size = New-Object System.Drawing.Size(82, 20)
 $grpEngine.Controls.Add($lblEngine)
 
 $rdoEngineBmz = New-Object System.Windows.Forms.RadioButton
 $rdoEngineBmz.Text = "BMZ Player"
-$rdoEngineBmz.Location = New-Object System.Drawing.Point(92, 24)
+$rdoEngineBmz.Location = New-Object System.Drawing.Point(100, 24)
 $rdoEngineBmz.Size = New-Object System.Drawing.Size(110, 22)
 $grpEngine.Controls.Add($rdoEngineBmz)
 
 $rdoEngineBeatoraja = New-Object System.Windows.Forms.RadioButton
 $rdoEngineBeatoraja.Text = "beatoraja / LR2oraja"
-$rdoEngineBeatoraja.Location = New-Object System.Drawing.Point(210, 24)
+$rdoEngineBeatoraja.Location = New-Object System.Drawing.Point(218, 24)
 $rdoEngineBeatoraja.Size = New-Object System.Drawing.Size(170, 22)
 $grpEngine.Controls.Add($rdoEngineBeatoraja)
 
+$lblSkinDir = New-Object System.Windows.Forms.Label
+$lblSkinDir.Text = "スキンフォルダ:"
+$lblSkinDir.Location = New-Object System.Drawing.Point(12, 54)
+$lblSkinDir.Size = New-Object System.Drawing.Size(86, 20)
+$grpEngine.Controls.Add($lblSkinDir)
+
+$txtSkinDir = New-Object System.Windows.Forms.TextBox
+$txtSkinDir.Location = New-Object System.Drawing.Point(100, 51)
+$txtSkinDir.Size = New-Object System.Drawing.Size(440, 23)
+$txtSkinDir.Anchor = "Top,Left,Right"
+$grpEngine.Controls.Add($txtSkinDir)
+
+$btnBrowseSkinDir = New-Object System.Windows.Forms.Button
+$btnBrowseSkinDir.Text = "参照..."
+$btnBrowseSkinDir.Location = New-Object System.Drawing.Point(550, 50)
+$btnBrowseSkinDir.Size = New-Object System.Drawing.Size(90, 25)
+$btnBrowseSkinDir.Anchor = "Top,Right"
+$grpEngine.Controls.Add($btnBrowseSkinDir)
+
 $lblSongDb = New-Object System.Windows.Forms.Label
 $lblSongDb.Text = "曲DB:"
-$lblSongDb.Location = New-Object System.Drawing.Point(12, 54)
-$lblSongDb.Size = New-Object System.Drawing.Size(74, 20)
+$lblSongDb.Location = New-Object System.Drawing.Point(12, 83)
+$lblSongDb.Size = New-Object System.Drawing.Size(82, 20)
 $grpEngine.Controls.Add($lblSongDb)
 
 $txtSongDbPath = New-Object System.Windows.Forms.TextBox
-$txtSongDbPath.Location = New-Object System.Drawing.Point(92, 51)
-$txtSongDbPath.Size = New-Object System.Drawing.Size(448, 23)
+$txtSongDbPath.Location = New-Object System.Drawing.Point(100, 80)
+$txtSongDbPath.Size = New-Object System.Drawing.Size(440, 23)
 $txtSongDbPath.Anchor = "Top,Left,Right"
 $grpEngine.Controls.Add($txtSongDbPath)
 
 $btnBrowseSongDb = New-Object System.Windows.Forms.Button
 $btnBrowseSongDb.Text = "参照..."
-$btnBrowseSongDb.Location = New-Object System.Drawing.Point(550, 50)
+$btnBrowseSongDb.Location = New-Object System.Drawing.Point(550, 79)
 $btnBrowseSongDb.Size = New-Object System.Drawing.Size(90, 25)
 $btnBrowseSongDb.Anchor = "Top,Right"
 $grpEngine.Controls.Add($btnBrowseSongDb)
 
 $lblScoreDb = New-Object System.Windows.Forms.Label
 $lblScoreDb.Text = "スコアDB:"
-$lblScoreDb.Location = New-Object System.Drawing.Point(12, 83)
-$lblScoreDb.Size = New-Object System.Drawing.Size(74, 20)
+$lblScoreDb.Location = New-Object System.Drawing.Point(12, 112)
+$lblScoreDb.Size = New-Object System.Drawing.Size(82, 20)
 $grpEngine.Controls.Add($lblScoreDb)
 
 $txtScoreDbPath = New-Object System.Windows.Forms.TextBox
-$txtScoreDbPath.Location = New-Object System.Drawing.Point(92, 80)
-$txtScoreDbPath.Size = New-Object System.Drawing.Size(448, 23)
+$txtScoreDbPath.Location = New-Object System.Drawing.Point(100, 109)
+$txtScoreDbPath.Size = New-Object System.Drawing.Size(440, 23)
 $txtScoreDbPath.Anchor = "Top,Left,Right"
 $grpEngine.Controls.Add($txtScoreDbPath)
 
 $btnBrowseScoreDb = New-Object System.Windows.Forms.Button
 $btnBrowseScoreDb.Text = "参照..."
-$btnBrowseScoreDb.Location = New-Object System.Drawing.Point(550, 79)
+$btnBrowseScoreDb.Location = New-Object System.Drawing.Point(550, 108)
 $btnBrowseScoreDb.Size = New-Object System.Drawing.Size(90, 25)
 $btnBrowseScoreDb.Anchor = "Top,Right"
 $grpEngine.Controls.Add($btnBrowseScoreDb)
@@ -481,8 +603,8 @@ $grpEngine.Controls.Add($btnBrowseScoreDb)
 # B. IR Profile Settings Group
 $grpIrProf = New-Object System.Windows.Forms.GroupBox
 $grpIrProf.Text = "2. IR プロフィール設定（.ir-profile-config.json）"
-$grpIrProf.Location = New-Object System.Drawing.Point(10, 134)
-$grpIrProf.Size = New-Object System.Drawing.Size(652, 356)
+$grpIrProf.Location = New-Object System.Drawing.Point(10, 160)
+$grpIrProf.Size = New-Object System.Drawing.Size(652, 352)
 $grpIrProf.Anchor = "Top,Left,Right"
 $tabSettings.Controls.Add($grpIrProf)
 
@@ -636,14 +758,14 @@ $grpIrProf.Controls.Add($chkEnableIrParts)
 # Settings Action Buttons
 $btnSaveSettings = New-Object System.Windows.Forms.Button
 $btnSaveSettings.Text = "設定を保存"
-$btnSaveSettings.Location = New-Object System.Drawing.Point(10, 502)
+$btnSaveSettings.Location = New-Object System.Drawing.Point(10, 522)
 $btnSaveSettings.Size = New-Object System.Drawing.Size(140, 34)
 $btnSaveSettings.Font = New-Object System.Drawing.Font("Meiryo UI", 9.5, [System.Drawing.FontStyle]::Bold)
 $tabSettings.Controls.Add($btnSaveSettings)
 
 $btnSaveAndUpdateIr = New-Object System.Windows.Forms.Button
 $btnSaveAndUpdateIr.Text = "保存してIRプロフィール更新"
-$btnSaveAndUpdateIr.Location = New-Object System.Drawing.Point(160, 502)
+$btnSaveAndUpdateIr.Location = New-Object System.Drawing.Point(160, 522)
 $btnSaveAndUpdateIr.Size = New-Object System.Drawing.Size(220, 34)
 $btnSaveAndUpdateIr.Font = New-Object System.Drawing.Font("Meiryo UI", 9.5, [System.Drawing.FontStyle]::Bold)
 $tabSettings.Controls.Add($btnSaveAndUpdateIr)
@@ -651,7 +773,7 @@ $tabSettings.Controls.Add($btnSaveAndUpdateIr)
 $lblSettingsHint = New-Object System.Windows.Forms.Label
 $lblSettingsHint.Text = "※ 画面を閉じるときや更新実行時にも設定は自動保存されます。"
 $lblSettingsHint.ForeColor = [System.Drawing.Color]::DimGray
-$lblSettingsHint.Location = New-Object System.Drawing.Point(10, 546)
+$lblSettingsHint.Location = New-Object System.Drawing.Point(10, 564)
 $lblSettingsHint.Size = New-Object System.Drawing.Size(652, 20)
 $tabSettings.Controls.Add($lblSettingsHint)
 
@@ -761,10 +883,10 @@ $cmbEstSource = New-Object System.Windows.Forms.ComboBox
 $cmbEstSource.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
 $cmbEstSource.Location = New-Object System.Drawing.Point(94, 95)
 $cmbEstSource.Size = New-Object System.Drawing.Size(356, 24)
-[void]$cmbEstSource.Items.Add("全ソース一括 (keiz / komasan / walkure)")
-[void]$cmbEstSource.Items.Add("keiz_BMS Difficulty のみ (radar_keiz.csv)")
-[void]$cmbEstSource.Items.Add("komasan のみ (radar_komasan.csv)")
-[void]$cmbEstSource.Items.Add("walkure のみ (radar_walkure.csv)")
+[void]$cmbEstSource.Items.Add("komasan (est_komasan.csv) [推奨・高速]")
+[void]$cmbEstSource.Items.Add("walkure (est_walkure.csv) [高速]")
+[void]$cmbEstSource.Items.Add("keiz_BMS Difficulty (est_keiz.csv) [オプション・初回重め]")
+[void]$cmbEstSource.Items.Add("全ソース一括 (komasan / walkure / keiz) [初回重め]")
 [void]$cmbEstSource.Items.Add("推定値なし / 既存保持")
 $grpMode.Controls.Add($cmbEstSource)
 
@@ -877,6 +999,8 @@ $setRunningState = {
     param([bool]$Running)
     $rdoEngineBmz.Enabled = -not $Running
     $rdoEngineBeatoraja.Enabled = -not $Running
+    $txtSkinDir.ReadOnly = $Running
+    $btnBrowseSkinDir.Enabled = -not $Running
     $txtSongDbPath.ReadOnly = $Running
     $btnBrowseSongDb.Enabled = -not $Running
     $txtScoreDbPath.ReadOnly = $Running
@@ -899,25 +1023,24 @@ $setRunningState = {
     $btnUpdateIrProfile.Enabled = -not $Running
     $btnSaveSettings.Enabled = -not $Running
     $btnSaveAndUpdateIr.Enabled = -not $Running
-    $chkEnableIrParts.Enabled = (-not $Running) -and (Test-Path -LiteralPath $EnableTxtPath -PathType Leaf)
+    $curEnPath = Get-EnableTxtFromSkinDir ($txtSkinDir.Text.Trim())
+    $chkEnableIrParts.Enabled = (-not $Running) -and ($curEnPath -ne "") -and (Test-Path -LiteralPath $curEnPath -PathType Leaf)
 }
 
 $getEstSourceCode = {
-    if ($cmbEstSource.SelectedIndex -eq 0) { return "all" }
-    if ($cmbEstSource.SelectedIndex -eq 1) { return "keiz" }
-    if ($cmbEstSource.SelectedIndex -eq 2) { return "komasan" }
-    if ($cmbEstSource.SelectedIndex -eq 3) { return "walkure" }
+    if ($cmbEstSource.SelectedIndex -eq 0) { return "komasan" }
+    if ($cmbEstSource.SelectedIndex -eq 1) { return "walkure" }
+    if ($cmbEstSource.SelectedIndex -eq 2) { return "keiz" }
+    if ($cmbEstSource.SelectedIndex -eq 3) { return "all" }
     return "none"
 }
 
 $resolveVariantCsvPath = {
     param([string]$BaseCsv, [string]$Suffix)
     $dir = Split-Path -Parent $BaseCsv
-    $name = [System.IO.Path]::GetFileNameWithoutExtension($BaseCsv)
     $ext = [System.IO.Path]::GetExtension($BaseCsv)
     if ([string]::IsNullOrWhiteSpace($ext)) { $ext = ".csv" }
-    $baseName = $name -replace '_(komasan|walkure|keiz)$', ''
-    return (Join-Path $dir ($baseName + "_" + $Suffix + $ext))
+    return (Join-Path $dir ("est_" + $Suffix + $ext))
 }
 
 $cleanupTempFiles = {
@@ -964,6 +1087,23 @@ $syncEngineLabels = {
     }
 }
 
+$syncSkinDerivedPaths = {
+    param([bool]$UpdateCsvIfDefault = $true)
+    $sd = Normalize-FolderPath ($txtSkinDir.Text.Trim())
+    $newDataDir = Get-DataDirFromSkinDir $sd
+    $script:ActiveDataDir = $newDataDir
+    $enPath = Get-EnableTxtFromSkinDir $sd
+    $enExists = ($enPath -ne "") -and (Test-Path -LiteralPath $enPath -PathType Leaf)
+    $chkEnableIrParts.Checked = if ($enExists) { Get-IrPartsEnabled -EnablePath $enPath } else { $false }
+    $chkEnableIrParts.Enabled = $enExists
+    if ($UpdateCsvIfDefault) {
+        $curCsv = $txtCsvPath.Text.Trim()
+        if ($curCsv -eq "" -or $curCsv -match 'customize[\\/]advanced[\\/]bms-radar[\\/]data[\\/]radar(_(komasan|walkure|keiz))?\.csv$') {
+            $txtCsvPath.Text = Join-Path $newDataDir "radar.csv"
+        }
+    }
+}
+
 # Load initial config
 $initCfg = Load-GuiConfig
 $script:InitIrCfg = Load-IrProfileConfig
@@ -972,6 +1112,7 @@ if ($initCfg.engine -eq "beatoraja") {
 } else {
     $rdoEngineBmz.Checked = $true
 }
+$txtSkinDir.Text = $initCfg.skinDir
 $txtSongDbPath.Text = $initCfg.songDbPath
 $txtScoreDbPath.Text = $initCfg.scoreDbPath
 $txtRianUserId.Text = $script:InitIrCfg.rianirUserId
@@ -983,15 +1124,16 @@ $txtBmsirDan.Text = $script:InitIrCfg.bmsirDan
 $txtBmsirUrl.Text = $script:InitIrCfg.bmsirHeaderUrl
 $txtBmsirUrlSt.Text = $script:InitIrCfg.bmsirHeaderUrlSt
 $txtBmsirUrlSl.Text = $script:InitIrCfg.bmsirHeaderUrlSl
-$chkEnableIrParts.Checked = Get-IrPartsEnabled
-$chkEnableIrParts.Enabled = Test-Path -LiteralPath $EnableTxtPath -PathType Leaf
 & $syncEngineLabels
 [void](& $addFolders $initCfg.folders)
+$txtCsvPath.Text = $initCfg.csvPath
+& $syncSkinDerivedPaths $false
 
 $saveAllSettings = {
     $folders = @()
     foreach ($item in $lstFolders.Items) { $folders += [string]$item }
-    Save-GuiConfig -Engine (& $getSelectedEngine) -SongDbPath $txtSongDbPath.Text.Trim() -ScoreDbPath $txtScoreDbPath.Text.Trim() -Folders $folders -CsvPath $txtCsvPath.Text.Trim() -MergeMode $rdoMerge.Checked -UseBmzDb $chkUseBmzDb.Checked -EstSource (& $getEstSourceCode)
+    $curSkinDir = Normalize-FolderPath ($txtSkinDir.Text.Trim())
+    Save-GuiConfig -Engine (& $getSelectedEngine) -SkinDir $curSkinDir -SongDbPath $txtSongDbPath.Text.Trim() -ScoreDbPath $txtScoreDbPath.Text.Trim() -Folders $folders -CsvPath $txtCsvPath.Text.Trim() -MergeMode $rdoMerge.Checked -UseBmzDb $chkUseBmzDb.Checked -EstSource (& $getEstSourceCode)
     $irObj = @{
         rianirUserId = $txtRianUserId.Text.Trim()
         rianirBody = $cmbRianBody.Text.Trim()
@@ -1006,22 +1148,22 @@ $saveAllSettings = {
         bmsirHeaderUrlSl = $txtBmsirUrlSl.Text.Trim()
     }
     Save-IrProfileConfig -IrCfg $irObj
-    if (Test-Path -LiteralPath $EnableTxtPath -PathType Leaf) {
-        Set-IrPartsEnabled -Enabled $chkEnableIrParts.Checked
+    $enPath = Get-EnableTxtFromSkinDir $curSkinDir
+    if ($enPath -ne "" -and (Test-Path -LiteralPath $enPath -PathType Leaf)) {
+        Set-IrPartsEnabled -EnablePath $enPath -Enabled $chkEnableIrParts.Checked
     }
 }
-$txtCsvPath.Text = $initCfg.csvPath
 if ($initCfg.mergeMode) {
     $rdoMerge.Checked = $true
 } else {
     $rdoRebuild.Checked = $true
 }
 $chkUseBmzDb.Checked = [bool]$initCfg.useBmzDb
-if ($initCfg.estSource -eq "keiz") {
+if ($initCfg.estSource -eq "walkure") {
     $cmbEstSource.SelectedIndex = 1
-} elseif ($initCfg.estSource -eq "komasan") {
+} elseif ($initCfg.estSource -eq "keiz") {
     $cmbEstSource.SelectedIndex = 2
-} elseif ($initCfg.estSource -eq "walkure") {
+} elseif ($initCfg.estSource -eq "all") {
     $cmbEstSource.SelectedIndex = 3
 } elseif ($initCfg.estSource -eq "none") {
     $cmbEstSource.SelectedIndex = 4
@@ -1031,25 +1173,32 @@ if ($initCfg.estSource -eq "keiz") {
 
 $cmbEstSource.Add_SelectedIndexChanged({
     $cur = $txtCsvPath.Text.Trim()
-    $isDefPath = ($cur -eq "") -or
-        $cur.Equals($DefaultCsvPath, [System.StringComparison]::OrdinalIgnoreCase) -or
-        $cur.Equals($DefaultKomasanCsvPath, [System.StringComparison]::OrdinalIgnoreCase) -or
-        $cur.Equals($DefaultWalkureCsvPath, [System.StringComparison]::OrdinalIgnoreCase) -or
-        $cur.Equals($DefaultKeizCsvPath, [System.StringComparison]::OrdinalIgnoreCase)
+    $isDefPath = ($cur -eq "") -or ($cur -match 'customize[\\/]advanced[\\/]bms-radar[\\/]data[\\/]radar(_(komasan|walkure|keiz))?\.csv$')
     if (-not $isDefPath) { return }
-    $code = & $getEstSourceCode
-    if ($code -eq "komasan") {
-        $txtCsvPath.Text = $DefaultKomasanCsvPath
-    } elseif ($code -eq "walkure") {
-        $txtCsvPath.Text = $DefaultWalkureCsvPath
-    } elseif ($code -eq "keiz") {
-        $txtCsvPath.Text = $DefaultKeizCsvPath
-    } else {
-        $txtCsvPath.Text = $DefaultCsvPath
-    }
+    $baseDataDir = Get-DataDirFromSkinDir (Normalize-FolderPath ($txtSkinDir.Text.Trim()))
+    $txtCsvPath.Text = Join-Path $baseDataDir "radar.csv"
 })
 
 # --- Events ---
+$btnBrowseSkinDir.Add_Click({
+    $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dlg.Description = "選曲スキンフォルダ（mz-select または m_select）を選択してください"
+    $dlg.ShowNewFolderButton = $false
+    $cur = $txtSkinDir.Text.Trim()
+    if ($cur -ne "" -and (Test-Path -LiteralPath $cur -PathType Container)) {
+        $dlg.SelectedPath = $cur
+    }
+    if ($dlg.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) {
+        $txtSkinDir.Text = Normalize-FolderPath $dlg.SelectedPath
+        & $syncSkinDerivedPaths $true
+    }
+    $dlg.Dispose()
+})
+
+$txtSkinDir.Add_Leave({
+    & $syncSkinDerivedPaths $true
+})
+
 $rdoEngineBmz.Add_CheckedChanged({
     if (-not $rdoEngineBmz.Checked) { return }
     & $syncEngineLabels
@@ -1061,6 +1210,11 @@ $rdoEngineBmz.Add_CheckedChanged({
     if ($curScore -eq "" -or $curScore -like "*\player\*\score.db") {
         $cand = Find-LatestScoreDb (Join-Path $BmzAppDataDir "profiles")
         if ($cand -ne "") { $txtScoreDbPath.Text = $cand }
+    }
+    $newSkin = Resolve-SkinDirForEngine -Engine "bmz" -SongDbPath $txtSongDbPath.Text.Trim()
+    if ($newSkin -ne "") {
+        $txtSkinDir.Text = $newSkin
+        & $syncSkinDerivedPaths $true
     }
 })
 
@@ -1079,6 +1233,11 @@ $rdoEngineBeatoraja.Add_CheckedChanged({
             $cand = Find-LatestScoreDb (Join-Path $DetectedBeatorajaRoot "player")
             if ($cand -ne "") { $txtScoreDbPath.Text = $cand }
         }
+    }
+    $newSkin = Resolve-SkinDirForEngine -Engine "beatoraja" -SongDbPath $txtSongDbPath.Text.Trim()
+    if ($newSkin -ne "") {
+        $txtSkinDir.Text = $newSkin
+        & $syncSkinDerivedPaths $true
     }
 })
 
@@ -1106,6 +1265,11 @@ $btnBrowseSongDb.Add_Click({
             if ([string]::IsNullOrWhiteSpace($txtScoreDbPath.Text.Trim()) -or $txtScoreDbPath.Text.Trim() -like "*\BMZ Player\*") {
                 $cand = Find-LatestScoreDb (Join-Path $bRoot "player")
                 if ($cand -ne "") { $txtScoreDbPath.Text = $cand }
+            }
+            $candSkin = Resolve-SkinDirForEngine -Engine "beatoraja" -SongDbPath $dlg.FileName
+            if ($candSkin -ne "") {
+                $txtSkinDir.Text = $candSkin
+                & $syncSkinDerivedPaths $true
             }
         }
     }
@@ -1414,9 +1578,10 @@ $startUpdate = {
 
     $estSourceCode = & $getEstSourceCode
     $selEngine = & $getSelectedEngine
+    $selSkinDir = Normalize-FolderPath ($txtSkinDir.Text.Trim())
     $selSongDb = $txtSongDbPath.Text.Trim()
     $selScoreDb = $txtScoreDbPath.Text.Trim()
-    Save-GuiConfig -Engine $selEngine -SongDbPath $selSongDb -ScoreDbPath $selScoreDb -Folders $allFolders -CsvPath $csvPath -MergeMode $rdoMerge.Checked -UseBmzDb $chkUseBmzDb.Checked -EstSource $estSourceCode
+    Save-GuiConfig -Engine $selEngine -SkinDir $selSkinDir -SongDbPath $selSongDb -ScoreDbPath $selScoreDb -Folders $allFolders -CsvPath $csvPath -MergeMode $rdoMerge.Checked -UseBmzDb $chkUseBmzDb.Checked -EstSource $estSourceCode
 
     $txtLog.Clear()
     $script:LogLinesRead = 0
@@ -1544,9 +1709,10 @@ $btnApplyEstOnly.Add_Click({
     $allFolders = @()
     foreach ($item in $lstFolders.Items) { $allFolders += [string]$item }
     $selEngine = & $getSelectedEngine
+    $selSkinDir = Normalize-FolderPath ($txtSkinDir.Text.Trim())
     $selSongDb = $txtSongDbPath.Text.Trim()
     $selScoreDb = $txtScoreDbPath.Text.Trim()
-    Save-GuiConfig -Engine $selEngine -SongDbPath $selSongDb -ScoreDbPath $selScoreDb -Folders $allFolders -CsvPath $csvPath -MergeMode $rdoMerge.Checked -UseBmzDb $chkUseBmzDb.Checked -EstSource $estSourceCode
+    Save-GuiConfig -Engine $selEngine -SkinDir $selSkinDir -SongDbPath $selSongDb -ScoreDbPath $selScoreDb -Folders $allFolders -CsvPath $csvPath -MergeMode $rdoMerge.Checked -UseBmzDb $chkUseBmzDb.Checked -EstSource $estSourceCode
 
     $txtLog.Clear()
     $script:LogLinesRead = 0
@@ -1728,7 +1894,7 @@ if ($SelfTest) {
     $dbExists = ($curSongDb -ne "") -and (Test-Path -LiteralPath $curSongDb -PathType Leaf)
     $curScoreDb = $txtScoreDbPath.Text.Trim()
     $scoreExists = ($curScoreDb -ne "") -and (Test-Path -LiteralPath $curScoreDb -PathType Leaf)
-    Write-Output ("SELFTEST_OK: Engine={0}, Controls={1}, Roots={2}, Node={3}, SongDbExists={4}, ScoreDbExists={5}, EstSource={6}" -f $eng, $form.Controls.Count, $roots.Count, $nodeFound, $dbExists, $scoreExists, (& $getEstSourceCode))
+    Write-Output ("SELFTEST_OK: Engine={0}, SkinDir={1}, Controls={2}, Roots={3}, Node={4}, SongDbExists={5}, ScoreDbExists={6}, EstSource={7}" -f $eng, $txtSkinDir.Text.Trim(), $form.Controls.Count, $roots.Count, $nodeFound, $dbExists, $scoreExists, (& $getEstSourceCode))
     $form.Dispose()
     exit 0
 }

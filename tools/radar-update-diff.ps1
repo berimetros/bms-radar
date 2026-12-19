@@ -12,17 +12,19 @@ $ErrorActionPreference = "Stop"
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $PluginRoot = Split-Path -Parent $ScriptDir
-$DataDir = Join-Path $PluginRoot "data"
-if (-not (Test-Path -LiteralPath $DataDir)) { New-Item -ItemType Directory -Path $DataDir -Force | Out-Null }
-$SkinsRoot = $PluginRoot
+$SkinsRoot = $ScriptDir
 $CliPath = Join-Path $ScriptDir "cli.js"
 $IrProfilePath = Join-Path $ScriptDir "ir-profile.js"
 $ConfigPath = Join-Path $ScriptDir "gui-config.json"
-$DefaultCsvPath = Join-Path $DataDir "radar.csv"
 $DefaultLogPath = Join-Path $ScriptDir "last-diff-update.log"
 $BmzAppDataDir = Join-Path $env:APPDATA "BMZ Player"
 $BmzConfigPath = Join-Path $BmzAppDataDir "config.toml"
 $DefaultBmzDbPath = Join-Path $BmzAppDataDir "library.db"
+$DefaultCsvPath = if ((Split-Path -Leaf $PluginRoot) -ieq "bms-radar") {
+    Join-Path (Join-Path $PluginRoot "data") "radar.csv"
+} else {
+    Join-Path (Join-Path $BmzAppDataDir "skins\mz-select\customize\advanced\bms-radar\data") "radar.csv"
+}
 
 if ([string]::IsNullOrWhiteSpace($LogPath)) {
     $LogPath = $DefaultLogPath
@@ -173,6 +175,7 @@ function Get-BeatorajaSongRoots {
 # Load gui-config.json if available
 $DetectedBeatorajaRoot = Find-BeatorajaRootFromScript
 $cfgEngine = if ($DetectedBeatorajaRoot -ne "") { "beatoraja" } else { "bmz" }
+$cfgSkinDir = ""
 $cfgSongDbPath = ""
 $cfgFolders = @()
 $cfgCsvPath = ""
@@ -182,6 +185,9 @@ if (Test-Path -LiteralPath $ConfigPath -PathType Leaf) {
         if ($obj.PSObject.Properties.Match("engine").Count -gt 0 -and $obj.engine) {
             $en = ([string]$obj.engine).Trim().ToLower()
             if ($en -in @("bmz", "beatoraja")) { $cfgEngine = $en }
+        }
+        if ($obj.PSObject.Properties.Match("skinDir").Count -gt 0 -and $obj.skinDir) {
+            $cfgSkinDir = Normalize-FolderPath ([string]$obj.skinDir)
         }
         if ($obj.PSObject.Properties.Match("songDbPath").Count -gt 0 -and $obj.songDbPath) {
             $cfgSongDbPath = [string]$obj.songDbPath
@@ -201,6 +207,8 @@ if (Test-Path -LiteralPath $ConfigPath -PathType Leaf) {
 if ([string]::IsNullOrWhiteSpace($CsvPath)) {
     if (-not [string]::IsNullOrWhiteSpace($cfgCsvPath)) {
         $CsvPath = $cfgCsvPath
+    } elseif (-not [string]::IsNullOrWhiteSpace($cfgSkinDir)) {
+        $CsvPath = Join-Path $cfgSkinDir "customize\advanced\bms-radar\data\radar.csv"
     } else {
         $CsvPath = $DefaultCsvPath
     }
@@ -283,21 +291,30 @@ try {
     }
     $argList.Add("--out")
     $argList.Add((Format-ProcessArg $CsvPath))
-    $argList.Add("--est-source")
-    $argList.Add("keiz")
+    $estSourceCode = "komasan"
+    if ($guiCfg -and $guiCfg.PSObject.Properties.Match("estSource").Count -gt 0 -and -not [string]::IsNullOrWhiteSpace([string]$guiCfg.estSource)) {
+        $es = ([string]$guiCfg.estSource).Trim().ToLower()
+        if ($es -in @("all", "komasan", "walkure", "keiz", "none")) { $estSourceCode = $es }
+    }
     $varCsvDir = Split-Path -Parent $CsvPath
-    $varCsvBase = ([System.IO.Path]::GetFileNameWithoutExtension($CsvPath)) -replace '_(komasan|walkure|keiz)$', ''
     $varCsvExt = [System.IO.Path]::GetExtension($CsvPath)
     if ([string]::IsNullOrWhiteSpace($varCsvExt)) { $varCsvExt = ".csv" }
-    $keizCsvPath = Join-Path $varCsvDir ($varCsvBase + "_keiz" + $varCsvExt)
-    $komasanCsvPath = Join-Path $varCsvDir ($varCsvBase + "_komasan" + $varCsvExt)
-    $walkureCsvPath = Join-Path $varCsvDir ($varCsvBase + "_walkure" + $varCsvExt)
-    $argList.Add("--also-est-csv")
-    $argList.Add((Format-ProcessArg ("keiz:" + $keizCsvPath)))
-    $argList.Add("--also-est-csv")
-    $argList.Add((Format-ProcessArg ("komasan:" + $komasanCsvPath)))
-    $argList.Add("--also-est-csv")
-    $argList.Add((Format-ProcessArg ("walkure:" + $walkureCsvPath)))
+    if ($estSourceCode -eq "all") {
+        $argList.Add("--est-source")
+        $argList.Add("none")
+        $keizCsvPath = Join-Path $varCsvDir ("est_keiz" + $varCsvExt)
+        $komasanCsvPath = Join-Path $varCsvDir ("est_komasan" + $varCsvExt)
+        $walkureCsvPath = Join-Path $varCsvDir ("est_walkure" + $varCsvExt)
+        $argList.Add("--also-est-csv")
+        $argList.Add((Format-ProcessArg ("keiz:" + $keizCsvPath)))
+        $argList.Add("--also-est-csv")
+        $argList.Add((Format-ProcessArg ("komasan:" + $komasanCsvPath)))
+        $argList.Add("--also-est-csv")
+        $argList.Add((Format-ProcessArg ("walkure:" + $walkureCsvPath)))
+    } else {
+        $argList.Add("--est-source")
+        $argList.Add($estSourceCode)
+    }
     $uid = "$PID`_$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())"
     $progressTmpFile = Join-Path $env:TEMP "bms_radar_diff_progress_$uid.json"
     $argList.Add("--merge")

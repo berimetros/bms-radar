@@ -57,6 +57,8 @@
 
 - **前提スキン**：**BMZ Player** の `mz-select`、または **beatoraja / LR2oraja** の `m-select`（`m_select`）が別途導入済みであること
   - ※ 本パッケージは必要パーツのみの差分アドオンです（元スキンのフォント・音声・既存カスタマイズは上書きしません）。
+  - ※ BMZ Player の `mz-select` を使う場合は、ユーザー側 `skins` フォルダ（`%APPDATA%\BMZ Player\skins\`）にコピーを作って導入してください。
+  - `m-select`（mnpy様 Google Drive スキンフォルダ内）：https://drive.google.com/drive/folders/1De-sSKu-B2et1h1Bab7XKsaHm-NJBtiD
 - **Node.js 22.5 以上**（標準組み込みの `node:sqlite` を使用するため。外部 npm パッケージのインストールは不要）
 - **Windows 10 / 11**（PowerShell 5.1+）
 
@@ -64,18 +66,21 @@
 
 ## 導入手順
 
-1. **ファイルの配置**
+パッケージは **スキンパーツ（`mz-select/`）** と **更新・解析ツール（`tools/`）** の 2 つに分かれています。
+
+1. **スキンパーツの配置**
    - 本パッケージ内の `mz-select` フォルダの中身を、お使いの選曲スキンフォルダ（BMZ Player は `skins/mz-select/`、beatoraja / LR2oraja は `skin/m_select/`）へ上書きコピーします。
    - 追加・更新されるファイル：
      - `customize/advanced/default_chart/parts.lua`（`チャートを使用する` に 10 軸レーダー／10 軸バー分岐を追加）
-     - `customize/advanced/bms-radar/`（本体モジュール・アセット・ツール一式）
+     - `customize/advanced/bms-radar/`（本体モジュール・アセット・データ出力先 `data/`）
      - `customize/ir_icon/default.png`（プロフィールアイコン用サンプル・任意の正方形 PNG に差し替え可）
 2. **初期設定とレーダー DB 作成**
-   - `customize/advanced/bms-radar/tools/BMSレーダーCSV更新.bat` を起動します。
-   - 「**設定（本体・DB・IRプロフィール）**」タブで以下を確認・設定します（本体種類・曲DB・スコアDBは配置場所から自動検出されます）：
-     - 使用本体（`BMZ Player` / `beatoraja・LR2oraja`）、曲DB（`library.db` / `songdata.db`）、スコアDB（`score.db`）
+   - パッケージ最上位の `tools/BMSレーダーCSV更新.bat` を起動します（`tools` フォルダはお好みの場所へ移動してもそのまま動作します）。
+   - 「**設定（本体・DB・IRプロフィール）**」タブで以下を確認・設定します（本体種類・スキンフォルダ・曲DB・スコアDBは自動検出されますが、手動参照も可能です）：
+     - 使用本体（`BMZ Player` / `beatoraja・LR2oraja`）、**スキンフォルダ**（`mz-select` / `m_select`）、曲DB（`library.db` / `songdata.db`）、スコアDB（`score.db`）
      - IR プロフィール表示を使う場合は「**選曲スキンで IR プロフィール表示パーツを有効化**」にチェックを入れ、各 IR の ID 等を入力して保存
    - 「**レーダー更新**」タブで「**BMZ設定から読込**（または **beatoraja設定読込**）」→「**全フォルダ更新**」を実行します。
+     - ※ 生成される `radar.csv` / `radar.lua`（レーダー本体）および `est_*.csv` / `est_*.lua`（推定難易度）・`ir_profile.lua` は、指定したスキンフォルダ内の `customize/advanced/bms-radar/data/` に自動出力されます。
 3. **スキン設定の切り替え**
    - BMZ Player / beatoraja のスキン設定から以下をお好みで選択してください：
      - **チャートを使用する**：`10軸レーダー` / `10軸バー` / `ON`（元の譜面情報） / `OFF`（非表示）
@@ -85,7 +90,7 @@
 
 ---
 
-## 同梱ツールの使い方 (`bms-radar/tools/`)
+## 同梱ツールの使い方 (`tools/`)
 
 | ファイル | 用途 |
 | :--- | :--- |
