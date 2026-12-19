@@ -64,7 +64,6 @@
   - ※ 本パッケージは必要パーツのみの差分アドオンです（元スキンのフォント・音声・既存カスタマイズは上書きしません）
   - ※BMZ Player の mz-selectを使う場合はユーザー側skinsフォルダにコピーを作って導入してください
   - m-select(mnpy様Google Driveスキンフォルダ内):https://drive.google.com/drive/folders/1De-sSKu-B2et1h1Bab7XKsaHm-NJBtiD
->>>>>>> a19e865142e5ee7c67b3e2ecd25757284ad1eb6c
 - **Node.js 22.5 以上**（標準組み込みの `node:sqlite` を使用するため。外部 npm パッケージのインストールは不要）
 - **Windows 10 / 11**（PowerShell 5.1+）
 
