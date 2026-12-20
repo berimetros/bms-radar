@@ -12,6 +12,8 @@ do
 	end
 end
 
+local IS_LUAJ = (type(_VERSION) == "string" and string.find(_VERSION, "Luaj", 1, true) ~= nil) or (luajava ~= nil)
+
 local OP_RADAR_ANIM_OFF  = get_property_op()
 local OP_RADAR_ANIM_ON   = get_property_op()
 local OP_RADAR_LITE_OFF  = get_property_op()
@@ -32,7 +34,7 @@ parts.property = {
 		{name = "OFF",             op = OP_RADAR_LITE_OFF},
 		{name = "ON (軽量)",        op = OP_RADAR_LITE_ON},
 		{name = "超軽量 (枠線のみ)", op = OP_RADAR_LITE_WIRE}
-	}, def = "OFF"},
+	}, def = IS_LUAJ and "ON (軽量)" or "OFF"},
 	{name = "推定難易度ソース", item = {
 		{name = "komasan (est_komasan)",          op = OP_EST_KOMASAN},
 		{name = "walkure (est_walkure)",          op = OP_EST_WALKURE},
@@ -45,9 +47,9 @@ local function load_chart(parts_position, use_bar)
 	parts_position = parts_position or {x = 663, y = 241}
 	local use_anim = (skin_config and skin_config.option and skin_config.option["チャートアニメーション"]) ~= OP_RADAR_ANIM_OFF
 	local lite_opt = skin_config and skin_config.option and skin_config.option["描画軽量化 (beatoraja推奨)"]
+	local is_luaj = IS_LUAJ
 	local use_wire = (lite_opt == OP_RADAR_LITE_WIRE)
-	local use_lite = (lite_opt == OP_RADAR_LITE_ON) or use_wire
-	local is_luaj = (type(_VERSION) == "string" and string.find(_VERSION, "Luaj", 1, true) ~= nil) or (luajava ~= nil)
+	local use_lite = (lite_opt == OP_RADAR_LITE_ON) or use_wire or (is_luaj and lite_opt == nil)
 	do
 
 		local RADAR_MAX = 500
@@ -668,8 +670,14 @@ local function load_chart(parts_position, use_bar)
 			val_str = {"--", "--", "--", "--", "--", "--", "--", "--", "--", "--"},
 			val_over200 = {false, false, false, false, false, false, false, false, false, false},
 			tn_str = "",
+			ave_str = "",
+			peak_str = "",
+			end_str = "",
 			last_total = -1,
 			last_nc = -1,
+			last_ave = -999,
+			last_peak = -999,
+			last_end = -999,
 			tri_case = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 			edge_vis = {false, false, false, false, false, false, false, false, false, false},
 			dot_vis = {false, false, false, false, false, false, false, false, false, false},
@@ -728,6 +736,24 @@ local function load_chart(parts_position, use_bar)
 				else
 					current.tn_str = ""
 				end
+			end
+
+			local ave_i = (main_state and main_state.number) and (main_state.number(364) or -1) or -1
+			if ave_i ~= current.last_ave then
+				current.last_ave = ave_i
+				current.ave_str = (ave_i >= 0) and string.format("AVE %d", ave_i) or ""
+			end
+
+			local peak_i = (main_state and main_state.number) and (main_state.number(360) or -1) or -1
+			if peak_i ~= current.last_peak then
+				current.last_peak = peak_i
+				current.peak_str = (peak_i >= 0) and string.format("PEAK %d", peak_i) or ""
+			end
+
+			local end_i = (main_state and main_state.number) and (main_state.number(362) or -1) or -1
+			if end_i ~= current.last_end then
+				current.last_end = end_i
+				current.end_str = (end_i >= 0) and string.format("END %d", end_i) or ""
 			end
 
 			local raw_sha = is_luaj and "" or (main_state.text(1031) or "")
@@ -1581,6 +1607,11 @@ local function load_chart(parts_position, use_bar)
 				end
 			end
 
+			-- beatoraja (LuaJ) scales SkinTextFont directly to dst.h, making text appear ~25-30% larger than BMZ Player
+			local function adj_text_h(h)
+				return is_luaj and math.floor(h * 0.78 + 0.5) or h
+			end
+
 			-- Estimated difficulty source name badge in top-left corner when any estimate is shown
 			table.insert(parts.text, {
 				id = "default_chart_oct_est_src",
@@ -1593,19 +1624,20 @@ local function load_chart(parts_position, use_bar)
 			})
 			local est_src_draw = function() return est_source_label ~= "" and (current.has_multi or current.est_level ~= "") end
 			local OCT_EST_SRC_OUTLINE = OCT_TEXT_OUTLINE_OFFSETS
+			local est_src_h = adj_text_h(15)
 			for _, off in ipairs(OCT_EST_SRC_OUTLINE) do
 				table.insert(parts.destination, {
 					id = "default_chart_oct_est_src",
 					op = {2},
 					draw = est_src_draw,
-					dst = {{x = parts_position.x + 14 + off.dx, y = parts_position.y + 203 + off.dy, w = 140, h = 15, r = 0, g = 0, b = 0, a = 255}},
+					dst = {{x = parts_position.x + 14 + off.dx, y = parts_position.y + 203 + off.dy, w = 140, h = est_src_h, r = 0, g = 0, b = 0, a = 255}},
 				})
 			end
 			table.insert(parts.destination, {
 				id = "default_chart_oct_est_src",
 				op = {2},
 				draw = est_src_draw,
-				dst = {{x = parts_position.x + 14, y = parts_position.y + 203, w = 140, h = 15, r = 180, g = 235, b = 255}},
+				dst = {{x = parts_position.x + 14, y = parts_position.y + 203, w = 140, h = est_src_h, r = 180, g = 235, b = 255}},
 			})
 
 			-- Large BMS-IR estimated difficulty readout in top-left corner when available
@@ -1620,19 +1652,20 @@ local function load_chart(parts_position, use_bar)
 			})
 			local est_single_draw = function() return not current.has_multi and current.est_level ~= "" end
 			local OCT_EST_OUTLINE_OFFSETS = OCT_TEXT_OUTLINE_OFFSETS
+			local est_single_h = adj_text_h(24)
 			for _, off in ipairs(OCT_EST_OUTLINE_OFFSETS) do
 				table.insert(parts.destination, {
 					id = "default_chart_oct_est_val",
 					op = {2},
 					draw = est_single_draw,
-					dst = {{x = parts_position.x + 14 + off.dx, y = parts_position.y + 177 + off.dy, w = 160, h = 24, r = 0, g = 0, b = 0, a = off.a}},
+					dst = {{x = parts_position.x + 14 + off.dx, y = parts_position.y + 177 + off.dy, w = 160, h = est_single_h, r = 0, g = 0, b = 0, a = off.a}},
 				})
 			end
 			table.insert(parts.destination, {
 				id = "default_chart_oct_est_val",
 				op = {2},
 				draw = est_single_draw,
-				dst = {{x = parts_position.x + 14, y = parts_position.y + 177, w = 160, h = 24, r = 255, g = 240, b = 120}},
+				dst = {{x = parts_position.x + 14, y = parts_position.y + 177, w = 160, h = est_single_h, r = 255, g = 240, b = 120}},
 			})
 
 			-- 3-row EASY(green) / NORMAL(blue) / HARD(red) estimated difficulty readout for komasan/walkure tables
@@ -1642,6 +1675,7 @@ local function load_chart(parts_position, use_bar)
 				{id = "default_chart_oct_est_hard",   y = 145, r = 255, g = 115, b = 115, get = function() return current.est_hard end},
 			}
 			local OCT_MULTI_OUTLINE = OCT_TEXT_OUTLINE_OFFSETS
+			local est_multi_h = adj_text_h(22)
 			for _, sp in ipairs(OCT_MULTI_EST_SPECS) do
 				table.insert(parts.text, {
 					id = sp.id,
@@ -1656,40 +1690,48 @@ local function load_chart(parts_position, use_bar)
 						id = sp.id,
 						op = {2},
 						draw = draw_fn,
-						dst = {{x = parts_position.x + 14 + off.dx, y = parts_position.y + sp.y + off.dy, w = 146, h = 22, r = 0, g = 0, b = 0, a = 255}},
+						dst = {{x = parts_position.x + 14 + off.dx, y = parts_position.y + sp.y + off.dy, w = 146, h = est_multi_h, r = 0, g = 0, b = 0, a = 255}},
 					})
 				end
 				table.insert(parts.destination, {
 					id = sp.id,
 					op = {2},
 					draw = draw_fn,
-					dst = {{x = parts_position.x + 14, y = parts_position.y + sp.y, w = 146, h = 22, r = sp.r, g = sp.g, b = sp.b}},
+					dst = {{x = parts_position.x + 14, y = parts_position.y + sp.y, w = 146, h = est_multi_h, r = sp.r, g = sp.g, b = sp.b}},
 				})
 			end
 
-			-- Chart TOTAL / NOTES ratio (T/N) readout in bottom-left corner (cached on selection change)
-			table.insert(parts.text, {
-				id = "default_chart_oct_tn_val",
-				font = "font-default-commonparts-mgenplus-1c-bold",
-				size = 15,
-				align = 0,
-				value = function() return current.tn_str end,
-			})
-			local tn_draw = function() return current.tn_str ~= "" end
-			for _, off in ipairs(OCT_MULTI_OUTLINE) do
+			-- Bottom-left chart stats: AVE / PEAK / END density (notes/s) + T/N ratio (cached on selection change)
+			local OCT_BL_SPECS = {
+				{id = "default_chart_oct_ave_val",  y = 52, size = 13, h = adj_text_h(16), r = 205, g = 230, b = 250, get = function() return current.ave_str end},
+				{id = "default_chart_oct_peak_val", y = 37, size = 13, h = adj_text_h(16), r = 255, g = 195, b = 195, get = function() return current.peak_str end},
+				{id = "default_chart_oct_end_val",  y = 22, size = 13, h = adj_text_h(16), r = 255, g = 235, b = 175, get = function() return current.end_str end},
+				{id = "default_chart_oct_tn_val",   y = 7,  size = 14, h = adj_text_h(17), r = 215, g = 240, b = 255, get = function() return current.tn_str end},
+			}
+			for _, sp in ipairs(OCT_BL_SPECS) do
+				table.insert(parts.text, {
+					id = sp.id,
+					font = "font-default-commonparts-mgenplus-1c-bold",
+					size = sp.size,
+					align = 0,
+					value = sp.get,
+				})
+				local bl_draw = function() return sp.get() ~= "" end
+				for _, off in ipairs(OCT_MULTI_OUTLINE) do
+					table.insert(parts.destination, {
+						id = sp.id,
+						op = {2},
+						draw = bl_draw,
+						dst = {{x = parts_position.x + 12 + off.dx, y = parts_position.y + sp.y + off.dy, w = 130, h = sp.h, r = 0, g = 0, b = 0, a = 255}},
+					})
+				end
 				table.insert(parts.destination, {
-					id = "default_chart_oct_tn_val",
+					id = sp.id,
 					op = {2},
-					draw = tn_draw,
-					dst = {{x = parts_position.x + 12 + off.dx, y = parts_position.y + 8 + off.dy, w = 130, h = 18, r = 0, g = 0, b = 0, a = 255}},
+					draw = bl_draw,
+					dst = {{x = parts_position.x + 12, y = parts_position.y + sp.y, w = 130, h = sp.h, r = sp.r, g = sp.g, b = sp.b}},
 				})
 			end
-			table.insert(parts.destination, {
-				id = "default_chart_oct_tn_val",
-				op = {2},
-				draw = tn_draw,
-				dst = {{x = parts_position.x + 12, y = parts_position.y + 8, w = 130, h = 18, r = 215, g = 240, b = 255}},
-			})
 		end
 
 	end
