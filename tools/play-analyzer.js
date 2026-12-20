@@ -2116,12 +2116,6 @@ function buildHtmlReport(payload) {
   }
   h1 { margin: 0; font-size: 22px; letter-spacing: 0.4px; }
   .sub { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
-  .ir-badges { display: flex; flex-wrap: wrap; gap: 8px; }
-  .ir-pill {
-    background: rgba(108, 200, 255, 0.1); border: 1px solid rgba(108, 200, 255, 0.35);
-    padding: 6px 12px; border-radius: 999px; font-size: 12.5px;
-  }
-  .ir-pill strong { color: var(--gold); margin-left: 4px; }
   .tabs { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; align-items: center; }
   .tab-btn {
     background: var(--panel); color: var(--muted); border: 1px solid var(--border);
@@ -2269,7 +2263,6 @@ function buildHtmlReport(payload) {
       <h1>bms-radar Analytics — ${escapeHtml(payload.profileName)}</h1>
       <div class="sub">生成日時: ${escapeHtml(payload.generatedAt)} ／ 照合済みプレイ譜面: ${payload.summary.matchedCharts.toLocaleString()} 曲（総プレイ ${payload.summary.totalPlays.toLocaleString()} 回・約 ${payload.summary.playHours} 時間）</div>
     </div>
-    <div class="ir-badges" id="irBadges"></div>
   </header>
 
   <div class="view-bar">
@@ -2795,21 +2788,6 @@ function fmtTblTag(tlInput) {
     picked.push('<span class="' + cls + '">' + esc(tl) + '</span>');
   }
   return picked.join("");
-}
-
-function renderIrBadges() {
-  const box = document.getElementById("irBadges");
-  const ir = DATA.irProfile;
-  if (!ir) return;
-  const items = [
-    ["rianIR", ir.rianir],
-    ["Bokutachi", ir.bokutachi],
-    ["BMS-IR", ir.bmsir],
-  ];
-  box.innerHTML = items.filter(([, v]) => v && v.recommend).map(([k, v]) => {
-    const dan = v.dan ? " (" + esc(v.dan) + ")" : "";
-    return '<div class="ir-pill">' + esc(v.ir_name || k) + '<strong>' + esc(v.recommend) + '</strong>' + dan + '</div>';
-  }).join("");
 }
 
 function renderKpis(srcData) {
@@ -3790,7 +3768,6 @@ function initCfgUi() {
 }
 
 initCfgUi();
-renderIrBadges();
 renderAll();
 </script>
 </body>
@@ -4000,7 +3977,6 @@ function main() {
     generatedAt,
     todayDate,
     latestPlayDate,
-    irProfile: null,
     axes: AXES,
     bpmBands: BPM_BANDS.map((b) => ({ key: b.key, label: b.label })),
     summary: {
