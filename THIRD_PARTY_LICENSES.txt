@@ -37,9 +37,9 @@ SOFTWARE.
 
 ---
 
-## External Data Sources & IR APIs (Fetched on-demand by the user; NOT bundled in this package)
+## External Data Sources (Fetched on-demand by the user; NOT bundled in this package)
 - komasan 推定難易度表: https://komasan.xyz/bms-tool/estimate/
 - walkure 発狂BMS難易度推定表: http://walkure.net/hakkyou/bms.html
-- rianIR: https://rianir.halfmoon.jp/
-- Bokutachi IR: https://boku.tachi.ac/
-- BMS-IR: https://bms-ir.org/
+
+## Calibration Reference
+- Score skill axis reference ratios (`.ir-score-calibration.json`) were statistically calibrated using public aggregate distributions from Bokutachi IR (https://boku.tachi.ac/).
