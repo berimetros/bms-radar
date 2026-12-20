@@ -14,7 +14,6 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $PluginRoot = Split-Path -Parent $ScriptDir
 $SkinsRoot = $ScriptDir
 $CliPath = Join-Path $ScriptDir "cli.js"
-$IrProfilePath = Join-Path $ScriptDir "ir-profile.js"
 $ConfigPath = Join-Path $ScriptDir "gui-config.json"
 $DefaultLogPath = Join-Path $ScriptDir "last-diff-update.log"
 $BmzAppDataDir = Join-Path $env:APPDATA "BMZ Player"
@@ -330,27 +329,6 @@ try {
     $psi.CreateNoWindow = $true
     $psi.WorkingDirectory = $SkinsRoot
 
-    # Run IR profile updater concurrently with radar diff update
-    $irProc = $null
-    if (-not $SkipIrProfile -and (Test-Path -LiteralPath $IrProfilePath -PathType Leaf)) {
-        try {
-            $irPsi = New-Object System.Diagnostics.ProcessStartInfo
-            $irPsi.FileName = $nodeExe
-            $irPsi.Arguments = "--no-warnings " + (Format-ProcessArg $IrProfilePath)
-            $irPsi.UseShellExecute = $false
-            $irPsi.CreateNoWindow = $true
-            $irPsi.RedirectStandardOutput = $true
-            $irPsi.RedirectStandardError = $true
-            $irPsi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
-            $irPsi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
-            $irPsi.WorkingDirectory = $ScriptDir
-            $irProc = [System.Diagnostics.Process]::Start($irPsi)
-        } catch {
-            Write-UpdateLog ("WARN: Failed to start ir-profile.js: " + $_.Exception.Message)
-            $irProc = $null
-        }
-    }
-
     Write-UpdateLog ("START: engine=" + $cfgEngine + " useDb=" + $useBmzDb + " db=" + $targetDb + " csv=" + $CsvPath)
     $swAll = [System.Diagnostics.Stopwatch]::StartNew()
     $proc = [System.Diagnostics.Process]::Start($psi)
@@ -359,23 +337,6 @@ try {
     if ($NoGui) {
         $proc.WaitForExit()
         $script:RadarExitCode = $proc.ExitCode
-        if ($irProc) {
-            try {
-                $irOut = $irProc.StandardOutput.ReadToEnd()
-                $irErr = $irProc.StandardError.ReadToEnd()
-                $irProc.WaitForExit(15000) | Out-Null
-                foreach ($line in ($irOut -split "`r?`n")) {
-                    if (-not [string]::IsNullOrWhiteSpace($line)) { Write-UpdateLog $line }
-                }
-                foreach ($line in ($irErr -split "`r?`n")) {
-                    if (-not [string]::IsNullOrWhiteSpace($line)) { Write-UpdateLog $line }
-                }
-            } catch {
-                Write-UpdateLog ("WARN: IR profile update wait error: " + $_.Exception.Message)
-            } finally {
-                $irProc.Dispose()
-            }
-        }
     } else {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
@@ -435,14 +396,12 @@ try {
             $lblMain.Text = "中止しています..."
             $btnAction.Enabled = $false
             try { if ($proc -and -not $proc.HasExited) { $proc.Kill() } } catch {}
-            try { if ($irProc -and -not $irProc.HasExited) { $irProc.Kill() } } catch {}
         })
 
         $dlg.Add_FormClosing({
             if (-not $script:DiffFinished) {
                 $script:DiffCancelled = $true
                 try { if ($proc -and -not $proc.HasExited) { $proc.Kill() } } catch {}
-                try { if ($irProc -and -not $irProc.HasExited) { $irProc.Kill() } } catch {}
             }
         })
 
@@ -488,26 +447,6 @@ try {
             }
 
             if ($proc.HasExited) {
-                if ($irProc -and -not $irProc.HasExited -and -not $script:DiffCancelled) {
-                    $lblMain.Text = "IR プロフィール更新の完了を待機中..."
-                    return
-                }
-                if ($irProc -and -not $script:IrFlushed) {
-                    $script:IrFlushed = $true
-                    try {
-                        $irOut = $irProc.StandardOutput.ReadToEnd()
-                        $irErr = $irProc.StandardError.ReadToEnd()
-                        foreach ($line in ($irOut -split "`r?`n")) {
-                            if (-not [string]::IsNullOrWhiteSpace($line)) { Write-UpdateLog $line }
-                        }
-                        foreach ($line in ($irErr -split "`r?`n")) {
-                            if (-not [string]::IsNullOrWhiteSpace($line)) { Write-UpdateLog $line }
-                        }
-                    } catch {} finally {
-                        try { $irProc.Dispose() } catch {}
-                    }
-                }
-
                 $script:DiffFinished = $true
                 $swAll.Stop()
                 $sec = [Math]::Round($swAll.Elapsed.TotalSeconds, 1)

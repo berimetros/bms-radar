@@ -361,16 +361,6 @@ function loadEstOverlay(csvPath) {
   return map;
 }
 
-function loadIrProfileCache() {
-  const cachePath = path.join(__dirname, ".ir-profile-cache.json");
-  try {
-    if (fs.existsSync(cachePath)) {
-      return JSON.parse(fs.readFileSync(cachePath, "utf8"));
-    }
-  } catch {}
-  return null;
-}
-
 function loadBpmMapFromBmzDb(bmzDbPath) {
   const map = new Map();
   if (!bmzDbPath || !fs.existsSync(bmzDbPath)) return map;
@@ -4010,7 +4000,7 @@ function main() {
     generatedAt,
     todayDate,
     latestPlayDate,
-    irProfile: loadIrProfileCache(),
+    irProfile: null,
     axes: AXES,
     bpmBands: BPM_BANDS.map((b) => ({ key: b.key, label: b.label })),
     summary: {

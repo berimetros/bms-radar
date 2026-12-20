@@ -12,7 +12,6 @@ Add-Type -AssemblyName System.Drawing
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CliPath = Join-Path $ScriptDir "cli.js"
 $ConfigPath = Join-Path $ScriptDir "gui-config.json"
-$IrProfileConfigPath = Join-Path $ScriptDir ".ir-profile-config.json"
 $BmzAppDataDir = Join-Path $env:APPDATA "BMZ Player"
 $BmzConfigPath = Join-Path $BmzAppDataDir "config.toml"
 $DefaultBmzDbPath = Join-Path $BmzAppDataDir "library.db"
@@ -510,7 +509,7 @@ $tabMain.SuspendLayout()
 [void]$tabControl.TabPages.Add($tabMain)
 
 $tabSettings = New-Object System.Windows.Forms.TabPage
-$tabSettings.Text = "設定（本体・DB・IRプロフィール）"
+$tabSettings.Text = "設定（本体・DB）"
 $tabSettings.Size = New-Object System.Drawing.Size(674, 636)
 $tabSettings.UseVisualStyleBackColor = $true
 $tabSettings.SuspendLayout()
@@ -600,180 +599,18 @@ $btnBrowseScoreDb.Size = New-Object System.Drawing.Size(90, 25)
 $btnBrowseScoreDb.Anchor = "Top,Right"
 $grpEngine.Controls.Add($btnBrowseScoreDb)
 
-# B. IR Profile Settings Group
-$grpIrProf = New-Object System.Windows.Forms.GroupBox
-$grpIrProf.Text = "2. IR プロフィール設定（.ir-profile-config.json）"
-$grpIrProf.Location = New-Object System.Drawing.Point(10, 160)
-$grpIrProf.Size = New-Object System.Drawing.Size(652, 352)
-$grpIrProf.Anchor = "Top,Left,Right"
-$tabSettings.Controls.Add($grpIrProf)
-
-# rianIR
-$lblRianHdr = New-Object System.Windows.Forms.Label
-$lblRianHdr.Text = "[rianIR]"
-$lblRianHdr.Font = New-Object System.Drawing.Font("Meiryo UI", 9, [System.Drawing.FontStyle]::Bold)
-$lblRianHdr.Location = New-Object System.Drawing.Point(12, 24)
-$lblRianHdr.Size = New-Object System.Drawing.Size(120, 20)
-$grpIrProf.Controls.Add($lblRianHdr)
-
-$lblRianUser = New-Object System.Windows.Forms.Label
-$lblRianUser.Text = "ユーザーID:"
-$lblRianUser.Location = New-Object System.Drawing.Point(24, 48)
-$lblRianUser.Size = New-Object System.Drawing.Size(84, 20)
-$grpIrProf.Controls.Add($lblRianUser)
-
-$txtRianUserId = New-Object System.Windows.Forms.TextBox
-$txtRianUserId.Location = New-Object System.Drawing.Point(114, 45)
-$txtRianUserId.Size = New-Object System.Drawing.Size(180, 23)
-$grpIrProf.Controls.Add($txtRianUserId)
-
-$lblRianBody = New-Object System.Windows.Forms.Label
-$lblRianBody.Text = "対象本体:"
-$lblRianBody.Location = New-Object System.Drawing.Point(320, 48)
-$lblRianBody.Size = New-Object System.Drawing.Size(72, 20)
-$grpIrProf.Controls.Add($lblRianBody)
-
-$cmbRianBody = New-Object System.Windows.Forms.ComboBox
-$cmbRianBody.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDown
-$cmbRianBody.Location = New-Object System.Drawing.Point(398, 45)
-$cmbRianBody.Size = New-Object System.Drawing.Size(170, 23)
-[void]$cmbRianBody.Items.Add("LR2oraja")
-[void]$cmbRianBody.Items.Add("beatoraja")
-[void]$cmbRianBody.Items.Add("BMZ Player")
-[void]$cmbRianBody.Items.Add("LR2")
-$grpIrProf.Controls.Add($cmbRianBody)
-
-# Bokutachi IR
-$lblBokuHdr = New-Object System.Windows.Forms.Label
-$lblBokuHdr.Text = "[Bokutachi IR]"
-$lblBokuHdr.Font = New-Object System.Drawing.Font("Meiryo UI", 9, [System.Drawing.FontStyle]::Bold)
-$lblBokuHdr.Location = New-Object System.Drawing.Point(12, 82)
-$lblBokuHdr.Size = New-Object System.Drawing.Size(140, 20)
-$grpIrProf.Controls.Add($lblBokuHdr)
-
-$lblBokuUser = New-Object System.Windows.Forms.Label
-$lblBokuUser.Text = "ユーザー名:"
-$lblBokuUser.Location = New-Object System.Drawing.Point(24, 106)
-$lblBokuUser.Size = New-Object System.Drawing.Size(84, 20)
-$grpIrProf.Controls.Add($lblBokuUser)
-
-$txtBokuUser = New-Object System.Windows.Forms.TextBox
-$txtBokuUser.Location = New-Object System.Drawing.Point(114, 103)
-$txtBokuUser.Size = New-Object System.Drawing.Size(180, 23)
-$grpIrProf.Controls.Add($txtBokuUser)
-
-$lblBokuGame = New-Object System.Windows.Forms.Label
-$lblBokuGame.Text = "ゲーム種別:"
-$lblBokuGame.Location = New-Object System.Drawing.Point(320, 106)
-$lblBokuGame.Size = New-Object System.Drawing.Size(72, 20)
-$grpIrProf.Controls.Add($lblBokuGame)
-
-$txtBokuGame = New-Object System.Windows.Forms.TextBox
-$txtBokuGame.Location = New-Object System.Drawing.Point(398, 103)
-$txtBokuGame.Size = New-Object System.Drawing.Size(170, 23)
-$grpIrProf.Controls.Add($txtBokuGame)
-
-# BMS-IR
-$lblBmsirHdr = New-Object System.Windows.Forms.Label
-$lblBmsirHdr.Text = "[BMS-IR]"
-$lblBmsirHdr.Font = New-Object System.Drawing.Font("Meiryo UI", 9, [System.Drawing.FontStyle]::Bold)
-$lblBmsirHdr.Location = New-Object System.Drawing.Point(12, 140)
-$lblBmsirHdr.Size = New-Object System.Drawing.Size(140, 20)
-$grpIrProf.Controls.Add($lblBmsirHdr)
-
-$lblBmsirUser = New-Object System.Windows.Forms.Label
-$lblBmsirUser.Text = "表示名:"
-$lblBmsirUser.Location = New-Object System.Drawing.Point(24, 164)
-$lblBmsirUser.Size = New-Object System.Drawing.Size(84, 20)
-$grpIrProf.Controls.Add($lblBmsirUser)
-
-$txtBmsirUser = New-Object System.Windows.Forms.TextBox
-$txtBmsirUser.Location = New-Object System.Drawing.Point(114, 161)
-$txtBmsirUser.Size = New-Object System.Drawing.Size(180, 23)
-$grpIrProf.Controls.Add($txtBmsirUser)
-
-$lblBmsirDan = New-Object System.Windows.Forms.Label
-$lblBmsirDan.Text = "段位表示:"
-$lblBmsirDan.Location = New-Object System.Drawing.Point(320, 164)
-$lblBmsirDan.Size = New-Object System.Drawing.Size(72, 20)
-$grpIrProf.Controls.Add($lblBmsirDan)
-
-$txtBmsirDan = New-Object System.Windows.Forms.TextBox
-$txtBmsirDan.Location = New-Object System.Drawing.Point(398, 161)
-$txtBmsirDan.Size = New-Object System.Drawing.Size(238, 23)
-$txtBmsirDan.Anchor = "Top,Left,Right"
-$grpIrProf.Controls.Add($txtBmsirDan)
-
-$lblBmsirUrl = New-Object System.Windows.Forms.Label
-$lblBmsirUrl.Text = "★ header URL:"
-$lblBmsirUrl.Location = New-Object System.Drawing.Point(24, 195)
-$lblBmsirUrl.Size = New-Object System.Drawing.Size(100, 20)
-$grpIrProf.Controls.Add($lblBmsirUrl)
-
-$txtBmsirUrl = New-Object System.Windows.Forms.TextBox
-$txtBmsirUrl.Location = New-Object System.Drawing.Point(128, 192)
-$txtBmsirUrl.Size = New-Object System.Drawing.Size(508, 23)
-$txtBmsirUrl.Anchor = "Top,Left,Right"
-$grpIrProf.Controls.Add($txtBmsirUrl)
-
-$lblBmsirUrlSt = New-Object System.Windows.Forms.Label
-$lblBmsirUrlSt.Text = "st header URL:"
-$lblBmsirUrlSt.Location = New-Object System.Drawing.Point(24, 224)
-$lblBmsirUrlSt.Size = New-Object System.Drawing.Size(100, 20)
-$grpIrProf.Controls.Add($lblBmsirUrlSt)
-
-$txtBmsirUrlSt = New-Object System.Windows.Forms.TextBox
-$txtBmsirUrlSt.Location = New-Object System.Drawing.Point(128, 221)
-$txtBmsirUrlSt.Size = New-Object System.Drawing.Size(508, 23)
-$txtBmsirUrlSt.Anchor = "Top,Left,Right"
-$grpIrProf.Controls.Add($txtBmsirUrlSt)
-
-$lblBmsirUrlSl = New-Object System.Windows.Forms.Label
-$lblBmsirUrlSl.Text = "sl header URL:"
-$lblBmsirUrlSl.Location = New-Object System.Drawing.Point(24, 253)
-$lblBmsirUrlSl.Size = New-Object System.Drawing.Size(100, 20)
-$grpIrProf.Controls.Add($lblBmsirUrlSl)
-
-$txtBmsirUrlSl = New-Object System.Windows.Forms.TextBox
-$txtBmsirUrlSl.Location = New-Object System.Drawing.Point(128, 250)
-$txtBmsirUrlSl.Size = New-Object System.Drawing.Size(508, 23)
-$txtBmsirUrlSl.Anchor = "Top,Left,Right"
-$grpIrProf.Controls.Add($txtBmsirUrlSl)
-
-$lblBmsirNote = New-Object System.Windows.Forms.Label
-$lblBmsirNote.Text = "※ BMS-IR の各 header.json URL は空欄でも、本体 DB / 難易度表にリコメンド表があれば自動取得します。"
-$lblBmsirNote.ForeColor = [System.Drawing.Color]::DimGray
-$lblBmsirNote.Location = New-Object System.Drawing.Point(24, 282)
-$lblBmsirNote.Size = New-Object System.Drawing.Size(612, 30)
-$lblBmsirNote.Anchor = "Top,Left,Right"
-$grpIrProf.Controls.Add($lblBmsirNote)
-
-$chkEnableIrParts = New-Object System.Windows.Forms.CheckBox
-$chkEnableIrParts.Text = "選曲スキンで IR プロフィール表示パーツを有効化（enable.txt に bms-radar/parts.lua を登録）"
-$chkEnableIrParts.Location = New-Object System.Drawing.Point(24, 320)
-$chkEnableIrParts.Size = New-Object System.Drawing.Size(612, 24)
-$chkEnableIrParts.Anchor = "Top,Left,Right"
-$grpIrProf.Controls.Add($chkEnableIrParts)
-
 # Settings Action Buttons
 $btnSaveSettings = New-Object System.Windows.Forms.Button
 $btnSaveSettings.Text = "設定を保存"
-$btnSaveSettings.Location = New-Object System.Drawing.Point(10, 522)
+$btnSaveSettings.Location = New-Object System.Drawing.Point(10, 168)
 $btnSaveSettings.Size = New-Object System.Drawing.Size(140, 34)
 $btnSaveSettings.Font = New-Object System.Drawing.Font("Meiryo UI", 9.5, [System.Drawing.FontStyle]::Bold)
 $tabSettings.Controls.Add($btnSaveSettings)
 
-$btnSaveAndUpdateIr = New-Object System.Windows.Forms.Button
-$btnSaveAndUpdateIr.Text = "保存してIRプロフィール更新"
-$btnSaveAndUpdateIr.Location = New-Object System.Drawing.Point(160, 522)
-$btnSaveAndUpdateIr.Size = New-Object System.Drawing.Size(220, 34)
-$btnSaveAndUpdateIr.Font = New-Object System.Drawing.Font("Meiryo UI", 9.5, [System.Drawing.FontStyle]::Bold)
-$tabSettings.Controls.Add($btnSaveAndUpdateIr)
-
 $lblSettingsHint = New-Object System.Windows.Forms.Label
 $lblSettingsHint.Text = "※ 画面を閉じるときや更新実行時にも設定は自動保存されます。"
 $lblSettingsHint.ForeColor = [System.Drawing.Color]::DimGray
-$lblSettingsHint.Location = New-Object System.Drawing.Point(10, 564)
+$lblSettingsHint.Location = New-Object System.Drawing.Point(10, 210)
 $lblSettingsHint.Size = New-Object System.Drawing.Size(652, 20)
 $tabSettings.Controls.Add($lblSettingsHint)
 
@@ -919,13 +756,6 @@ $btnCancel.Size = New-Object System.Drawing.Size(84, 34)
 $btnCancel.Enabled = $false
 $tabMain.Controls.Add($btnCancel)
 
-$btnUpdateIrProfile = New-Object System.Windows.Forms.Button
-$btnUpdateIrProfile.Text = "IRプロフィール更新"
-$btnUpdateIrProfile.Location = New-Object System.Drawing.Point(482, 401)
-$btnUpdateIrProfile.Size = New-Object System.Drawing.Size(180, 34)
-$btnUpdateIrProfile.Anchor = "Top,Right"
-$tabMain.Controls.Add($btnUpdateIrProfile)
-
 $lblStatus = New-Object System.Windows.Forms.Label
 $lblStatus.Text = "待機中"
 $lblStatus.Location = New-Object System.Drawing.Point(10, 442)
@@ -1020,11 +850,7 @@ $setRunningState = {
     $chkUseBmzDb.Enabled = -not $Running
     $cmbEstSource.Enabled = -not $Running
     $btnApplyEstOnly.Enabled = -not $Running
-    $btnUpdateIrProfile.Enabled = -not $Running
     $btnSaveSettings.Enabled = -not $Running
-    $btnSaveAndUpdateIr.Enabled = -not $Running
-    $curEnPath = Get-EnableTxtFromSkinDir ($txtSkinDir.Text.Trim())
-    $chkEnableIrParts.Enabled = (-not $Running) -and ($curEnPath -ne "") -and (Test-Path -LiteralPath $curEnPath -PathType Leaf)
 }
 
 $getEstSourceCode = {
@@ -1092,10 +918,6 @@ $syncSkinDerivedPaths = {
     $sd = Normalize-FolderPath ($txtSkinDir.Text.Trim())
     $newDataDir = Get-DataDirFromSkinDir $sd
     $script:ActiveDataDir = $newDataDir
-    $enPath = Get-EnableTxtFromSkinDir $sd
-    $enExists = ($enPath -ne "") -and (Test-Path -LiteralPath $enPath -PathType Leaf)
-    $chkEnableIrParts.Checked = if ($enExists) { Get-IrPartsEnabled -EnablePath $enPath } else { $false }
-    $chkEnableIrParts.Enabled = $enExists
     if ($UpdateCsvIfDefault) {
         $curCsv = $txtCsvPath.Text.Trim()
         if ($curCsv -eq "" -or $curCsv -match 'customize[\\/]advanced[\\/]bms-radar[\\/]data[\\/]radar(_(komasan|walkure|keiz))?\.csv$') {
@@ -1106,7 +928,6 @@ $syncSkinDerivedPaths = {
 
 # Load initial config
 $initCfg = Load-GuiConfig
-$script:InitIrCfg = Load-IrProfileConfig
 if ($initCfg.engine -eq "beatoraja") {
     $rdoEngineBeatoraja.Checked = $true
 } else {
@@ -1115,15 +936,6 @@ if ($initCfg.engine -eq "beatoraja") {
 $txtSkinDir.Text = $initCfg.skinDir
 $txtSongDbPath.Text = $initCfg.songDbPath
 $txtScoreDbPath.Text = $initCfg.scoreDbPath
-$txtRianUserId.Text = $script:InitIrCfg.rianirUserId
-$cmbRianBody.Text = $script:InitIrCfg.rianirBody
-$txtBokuUser.Text = $script:InitIrCfg.bokutachiUsername
-$txtBokuGame.Text = $script:InitIrCfg.bokutachiGame
-$txtBmsirUser.Text = $script:InitIrCfg.bmsirUserName
-$txtBmsirDan.Text = $script:InitIrCfg.bmsirDan
-$txtBmsirUrl.Text = $script:InitIrCfg.bmsirHeaderUrl
-$txtBmsirUrlSt.Text = $script:InitIrCfg.bmsirHeaderUrlSt
-$txtBmsirUrlSl.Text = $script:InitIrCfg.bmsirHeaderUrlSl
 & $syncEngineLabels
 [void](& $addFolders $initCfg.folders)
 $txtCsvPath.Text = $initCfg.csvPath
@@ -1134,24 +946,6 @@ $saveAllSettings = {
     foreach ($item in $lstFolders.Items) { $folders += [string]$item }
     $curSkinDir = Normalize-FolderPath ($txtSkinDir.Text.Trim())
     Save-GuiConfig -Engine (& $getSelectedEngine) -SkinDir $curSkinDir -SongDbPath $txtSongDbPath.Text.Trim() -ScoreDbPath $txtScoreDbPath.Text.Trim() -Folders $folders -CsvPath $txtCsvPath.Text.Trim() -MergeMode $rdoMerge.Checked -UseBmzDb $chkUseBmzDb.Checked -EstSource (& $getEstSourceCode)
-    $irObj = @{
-        rianirUserId = $txtRianUserId.Text.Trim()
-        rianirBody = $cmbRianBody.Text.Trim()
-        rianirBaseUrl = $script:InitIrCfg.rianirBaseUrl
-        bokutachiUsername = $txtBokuUser.Text.Trim()
-        bokutachiGame = $txtBokuGame.Text.Trim()
-        bokutachiBaseUrl = $script:InitIrCfg.bokutachiBaseUrl
-        bmsirUserName = $txtBmsirUser.Text.Trim()
-        bmsirDan = $txtBmsirDan.Text.Trim()
-        bmsirHeaderUrl = $txtBmsirUrl.Text.Trim()
-        bmsirHeaderUrlSt = $txtBmsirUrlSt.Text.Trim()
-        bmsirHeaderUrlSl = $txtBmsirUrlSl.Text.Trim()
-    }
-    Save-IrProfileConfig -IrCfg $irObj
-    $enPath = Get-EnableTxtFromSkinDir $curSkinDir
-    if ($enPath -ne "" -and (Test-Path -LiteralPath $enPath -PathType Leaf)) {
-        Set-IrPartsEnabled -EnablePath $enPath -Enabled $chkEnableIrParts.Checked
-    }
 }
 if ($initCfg.mergeMode) {
     $rdoMerge.Checked = $true
@@ -1774,79 +1568,15 @@ $btnApplyEstOnly.Add_Click({
     $pollTimer.Start()
 })
 
-$runIrProfileUpdate = {
-    & $saveAllSettings
-    $irScript = Join-Path $ScriptDir "ir-profile.js"
-    if (-not (Test-Path -LiteralPath $irScript -PathType Leaf)) {
-        [System.Windows.Forms.MessageBox]::Show("ir-profile.js が見つかりませんでした: $irScript", "エラー", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
-        return
-    }
-    $nodeExe = Find-NodeExe
-    if (-not $nodeExe) {
-        [System.Windows.Forms.MessageBox]::Show("Node.js (node.exe) が見つかりませんでした。", "エラー", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
-        return
-    }
-
-    $tabControl.SelectedTab = $tabMain
-    & $setRunningState $true
-    $btnCancel.Enabled = $false
-    $lblStatus.Text = "IRプロフィールを取得中..."
-    $txtLog.Clear()
-    & $appendLog "IRプロフィール更新開始 (rianIR / Bokutachi IR / BMS-IR)..."
-    [System.Windows.Forms.Application]::DoEvents()
-
-    try {
-        $psi = New-Object System.Diagnostics.ProcessStartInfo
-        $psi.FileName = $nodeExe
-        $psi.Arguments = "--no-warnings " + (Format-ProcessArg $irScript)
-        $psi.WorkingDirectory = $ScriptDir
-        $psi.UseShellExecute = $false
-        $psi.CreateNoWindow = $true
-        $psi.RedirectStandardOutput = $true
-        $psi.RedirectStandardError = $true
-        $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
-        $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
-
-        $p = New-Object System.Diagnostics.Process
-        $p.StartInfo = $psi
-        [void]$p.Start()
-        $outText = $p.StandardOutput.ReadToEnd()
-        $errText = $p.StandardError.ReadToEnd()
-        $p.WaitForExit()
-
-        foreach ($line in ($outText -split "`r?`n")) {
-            if (-not [string]::IsNullOrWhiteSpace($line)) { & $appendLog $line }
-        }
-        foreach ($line in ($errText -split "`r?`n")) {
-            if (-not [string]::IsNullOrWhiteSpace($line)) { & $appendLog $line }
-        }
-
-        if ($p.ExitCode -eq 0) {
-            $lblStatus.Text = "IRプロフィール更新完了"
-        } else {
-            $lblStatus.Text = "IRプロフィール更新に失敗しました (ExitCode: $($p.ExitCode))"
-        }
-    } catch {
-        & $appendLog ("[ERROR] " + $_.Exception.Message)
-        $lblStatus.Text = "IRプロフィール更新エラー"
-    } finally {
-        & $setRunningState $false
-    }
-}
-
-$btnUpdateIrProfile.Add_Click($runIrProfileUpdate)
-
 $btnSaveSettings.Add_Click({
     & $saveAllSettings
     [System.Windows.Forms.MessageBox]::Show(
-        "本体・DB設定 (gui-config.json) および IR プロフィール設定 (.ir-profile-config.json) を保存しました。",
+        "本体・DB設定 (gui-config.json) を保存しました。",
         "保存完了",
         [System.Windows.Forms.MessageBoxButtons]::OK,
         [System.Windows.Forms.MessageBoxIcon]::Information
     ) | Out-Null
 })
-
-$btnSaveAndUpdateIr.Add_Click($runIrProfileUpdate)
 
 $btnCancel.Add_Click({
     if ($script:ActiveProcess -and -not $script:ActiveProcess.HasExited) {
