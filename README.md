@@ -16,9 +16,12 @@
 
 ### プレイ解析レポート（bms-radar Analytics）
 
-| 累計プレイ解析 & 10軸プレイヤースキル | 日別プレイ解析 & カレンダー |
+| 累計プレイ解析 & 10軸プレイヤースキル | 10軸 適正クリア帯 & 得意・苦手分析 |
 | :---: | :---: |
-| ![bms-radar Analytics 累計プレイ解析](Screenshot04.png) | ![bms-radar Analytics 日別プレイ解析 & カレンダー](Screenshot05.png) |
+| ![bms-radar Analytics 累計プレイ解析 & 10軸プレイヤースキル](Screenshot04.png) | ![bms-radar Analytics 10軸 適正クリア帯 & 得意・苦手分析](Screenshot05.png) |
+
+#### 日別プレイ解析 & カレンダー
+![bms-radar Analytics 日別プレイ解析 & カレンダー](Screenshot06.png)
 
 ---
 
