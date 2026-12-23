@@ -19,6 +19,7 @@ const { loadWalkureMap, applyWalkureToRecords } = require("./walkure");
 const { checkAndUpdateKeizModel, inferMissingKeizRecords, applyKeizToRecords } = require("./keiz");
 const { BmsPackCache } = require("./packcache");
 const { recordCsvIntegrity } = require("./integrity");
+const { queryEverythingFiles } = require("./everything");
 
 const DEFAULT_WORKERS = Math.max(1, Math.min(os.cpus().length - 2, 12));
 
@@ -100,6 +101,7 @@ function printUsage() {
       "  --walkure-cache <path>     Override walkure local JSON cache path",
       "  --progress-file <jsonPath> Write JSON progress snapshots during scan/analysis",
       "  --log-file <logPath>       Write UTF-8 logs to the specified file",
+      "  --no-everything            Disable Everything IPC fast scan and use direct directory traversal",
       "  -h, --help                 Show this help",
     ].join("\n")
   );
@@ -130,6 +132,7 @@ function parseArgs(argv) {
   let logFile = null;
   let workers = DEFAULT_WORKERS;
   let usePackCache = true;
+  let useEverything = true;
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -216,6 +219,8 @@ function parseArgs(argv) {
       logFile = argv[++i];
     } else if (a === "--no-pack-cache") {
       usePackCache = false;
+    } else if (a === "--no-everything") {
+      useEverything = false;
     } else {
       targets.push(a);
     }
@@ -248,6 +253,7 @@ function parseArgs(argv) {
     logFile,
     workers,
     usePackCache,
+    useEverything,
   };
 }
 
@@ -416,7 +422,17 @@ async function collectBmsFilesParallel(targets, onProgress, logger, concurrency 
   const archiveMtimeMap = new Map();
   const skipDirsSet = options && options.skipDirsSet ? options.skipDirsSet : null;
   const skipArchivesSet = options && options.skipArchivesSet ? options.skipArchivesSet : null;
-  const stats = { dirsScanned: 0, dirsSkipped: 0, archivesSkipped: 0 };
+  const stats = {
+    dirsScanned: 0,
+    dirsSkipped: 0,
+    archivesSkipped: 0,
+    everythingUsed: false,
+    everythingFiles: 0,
+    everythingRoots: 0,
+    everythingMs: 0,
+    everythingInstance: "",
+  };
+  const useEverything = !(options && options.useEverything === false);
 
   for (let i = 0; i < targets.length; i++) {
     const resolved = path.resolve(targets[i]);
@@ -441,10 +457,50 @@ async function collectBmsFilesParallel(targets, onProgress, logger, concurrency 
     }
   }
 
-  // Scan each root sequentially using DFS to minimize HDD head seek contention
-  for (let i = 0; i < targetDirs.length; i++) {
+  let dirsToScan = targetDirs;
+  if (targetDirs.length > 0 && useEverything) {
+    const extList = [];
+    for (const e of BMS_EXTS) extList.push(e);
+    for (const e of ARCHIVE_EXTS) extList.push(e);
+    const ev = await queryEverythingFiles(targetDirs, { exts: extList, logger });
+    if (ev && ev.available && ev.coveredRoots.length > 0) {
+      stats.everythingUsed = true;
+      stats.everythingFiles = ev.files.length;
+      stats.everythingRoots = ev.coveredRoots.length;
+      stats.everythingMs = ev.totalMs;
+      stats.everythingInstance = ev.instance;
+      for (let i = 0; i < ev.files.length; i++) {
+        const full = ev.files[i];
+        const dot = full.lastIndexOf(".");
+        if (dot >= 0) {
+          const ext = full.slice(dot).toLowerCase();
+          if (BMS_EXTS.has(ext)) {
+            outFiles.push(full);
+            if (onProgress && outFiles.length % 200 === 0) {
+              onProgress(outFiles.length, full);
+            }
+          } else if (ARCHIVE_EXTS.has(ext)) {
+            archiveFiles.push(full);
+          }
+        }
+      }
+      if (logger) {
+        const fbNote =
+          ev.uncoveredRoots.length > 0
+            ? `, fallback scan for ${ev.uncoveredRoots.length} unindexed root(s)`
+            : "";
+        logger.info(
+          `Everything IPC scan (${ev.instance}): ${ev.files.length} files across ${ev.coveredRoots.length}/${targetDirs.length} root(s) in ${ev.totalMs}ms (ipc ${ev.queryMs}ms)${fbNote}`
+        );
+      }
+      dirsToScan = ev.uncoveredRoots;
+    }
+  }
+
+  // Scan each remaining root sequentially using DFS to minimize HDD head seek contention
+  for (let i = 0; i < dirsToScan.length; i++) {
     await scanDirectoryRootDfs(
-      targetDirs[i],
+      dirsToScan[i],
       concurrency,
       outFiles,
       archiveFiles,
@@ -1546,6 +1602,7 @@ async function main() {
           {
             skipDirsSet: pureLeafDirs,
             skipArchivesSet: dbArchives,
+            useEverything: opts.useEverything,
           }
         );
         if (scanned.stats) {
@@ -1586,7 +1643,9 @@ async function main() {
     const scanned = await collectBmsFilesParallel(
       opts.targets,
       (count, file) => report({ phase: "scanning", done: count, total: count, currentFile: file }),
-      logger
+      logger,
+      6,
+      { useEverything: opts.useEverything }
     );
     const files = scanned.files;
     baseDirs.push(...scanned.baseDirs);
