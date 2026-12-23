@@ -3,7 +3,6 @@
     [string]$CsvPath = "",
     [string]$LogPath = "",
     [string]$BmzDbPath = "",
-    [switch]$SkipIrProfile,
     [switch]$NoGui
 )
 

@@ -1478,91 +1478,10 @@ const SKILL_CONFIG = {
   bpClearDecay: 0.03,
   bpFailedMaxMult: 0.85,
   bpFailedDecay: 0.045,
-  // Axis normalization against local radar.csv (★16-20 primary-axis median)
-  axisScaleMin: 0.75,
-  axisScaleMax: 1.25,
-  // Clear-difficulty (★) anchor blend weight (only applied when estimated ★ is available)
-  estAnchorWeight: 0.35,
   // Score skill: uniform AAA (8/9 = 88.8889%) reference EX rate (= 1.00x) across all axes
   scoreRefRate: 88.8889,
   scorePower: 1.35,
 };
-
-function computeSkillCalibration(radarMain) {
-  const prim16_20 = {};
-  for (const ax of AXES) prim16_20[ax.key] = [];
-  const estPairs = []; // [est, maxRadar] on core axes (notes/peak/axis)
-
-  if (radarMain && typeof radarMain.values === "function") {
-    for (const rad of radarMain.values()) {
-      const est = rad.est ? rad.est.easy : null;
-      if (est === null || !Number.isFinite(est)) continue;
-      let maxKey = null;
-      let maxVal = 0;
-      for (const ax of AXES) {
-        const v = rad.scores[ax.key] || 0;
-        if (v > maxVal) {
-          maxVal = v;
-          maxKey = ax.key;
-        }
-      }
-      if (!maxKey || maxVal <= 0) continue;
-      if (est >= 16 && est <= 20) prim16_20[maxKey].push(maxVal);
-      if ((maxKey === "notes" || maxKey === "peak" || maxKey === "axis") && est >= 1 && est <= 28) {
-        estPairs.push([est, maxVal]);
-      }
-    }
-  }
-
-  const median = (arr) => {
-    if (!arr.length) return 0;
-    const s = arr.slice().sort((a, b) => a - b);
-    const mid = Math.floor(s.length / 2);
-    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-  };
-
-  const axisMeds = {};
-  const validMeds = [];
-  for (const ax of AXES) {
-    const m = median(prim16_20[ax.key]);
-    axisMeds[ax.key] = m;
-    if (m > 0) validMeds.push(m);
-  }
-  const targetMed = validMeds.length ? median(validMeds) : 270;
-  const axisScale = {};
-  for (const ax of AXES) {
-    const m = axisMeds[ax.key];
-    const rawScale = m > 0 ? targetMed / m : 1.0;
-    axisScale[ax.key] = +Math.max(SKILL_CONFIG.axisScaleMin, Math.min(SKILL_CONFIG.axisScaleMax, rawScale)).toFixed(3);
-  }
-
-  // Linear regression for expectedRadar(est) on core axes
-  let slope = 9.1;
-  let intercept = 120.0;
-  if (estPairs.length >= 20) {
-    let sx = 0, sy = 0, sxx = 0, sxy = 0;
-    const n = estPairs.length;
-    for (let i = 0; i < n; i++) {
-      const [x, y] = estPairs[i];
-      sx += x;
-      sy += y;
-      sxx += x * x;
-      sxy += x * y;
-    }
-    const denom = n * sxx - sx * sx;
-    if (denom > 0) {
-      slope = (n * sxy - sx * sy) / denom;
-      intercept = (sy - slope * sx) / n;
-    }
-  }
-
-  return {
-    targetMed: +targetMed.toFixed(1),
-    axisScale,
-    estSlope: +slope.toFixed(3),
-    estIntercept: +intercept.toFixed(1),
-  };
-}
 
 function computePlayerSkill(charts, integrityInfo) {
   const N = SKILL_CONFIG.topN;
