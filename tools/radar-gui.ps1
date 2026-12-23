@@ -266,7 +266,7 @@ function Load-GuiConfig {
         csvPath = $DefaultCsvPath
         mergeMode = $true
         useBmzDb = $true
-        estSource = "komasan"
+        estSource = "walkure"
     }
     if (Test-Path -LiteralPath $ConfigPath -PathType Leaf) {
         try {
@@ -320,7 +320,7 @@ function Save-GuiConfig {
         [string]$CsvPath,
         [bool]$MergeMode,
         [bool]$UseBmzDb = $true,
-        [string]$EstSource = "komasan"
+        [string]$EstSource = "walkure"
     )
     try {
         $obj = [ordered]@{
@@ -604,10 +604,10 @@ $cmbEstSource.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
 $cmbEstSource.Location = New-Object System.Drawing.Point(94, 23)
 $cmbEstSource.Size = New-Object System.Drawing.Size(366, 24)
 $cmbEstSource.Anchor = "Top,Left,Right"
-[void]$cmbEstSource.Items.Add("komasan (est_komasan.csv) [推奨・高速]")
-[void]$cmbEstSource.Items.Add("walkure (est_walkure.csv) [高速]")
+[void]$cmbEstSource.Items.Add("walkure (est_walkure.csv) [推奨・最速]")
+[void]$cmbEstSource.Items.Add("komasan (est_komasan.csv) [高速]")
 [void]$cmbEstSource.Items.Add("keiz_BMS Difficulty (est_keiz.csv) [オプション・初回重め]")
-[void]$cmbEstSource.Items.Add("全ソース一括 (komasan / walkure / keiz) [初回重め]")
+[void]$cmbEstSource.Items.Add("全ソース一括 (walkure / komasan / keiz) [初回重め]")
 [void]$cmbEstSource.Items.Add("推定値なし / 既存保持")
 $grpEst.Controls.Add($cmbEstSource)
 
@@ -726,8 +726,8 @@ $setRunningState = {
 }
 
 $getEstSourceCode = {
-    if ($cmbEstSource.SelectedIndex -eq 0) { return "komasan" }
-    if ($cmbEstSource.SelectedIndex -eq 1) { return "walkure" }
+    if ($cmbEstSource.SelectedIndex -eq 0) { return "walkure" }
+    if ($cmbEstSource.SelectedIndex -eq 1) { return "komasan" }
     if ($cmbEstSource.SelectedIndex -eq 2) { return "keiz" }
     if ($cmbEstSource.SelectedIndex -eq 3) { return "all" }
     return "none"
@@ -825,7 +825,7 @@ if ($initCfg.mergeMode) {
     $rdoRebuild.Checked = $true
 }
 $chkUseBmzDb.Checked = [bool]$initCfg.useBmzDb
-if ($initCfg.estSource -eq "walkure") {
+if ($initCfg.estSource -eq "komasan") {
     $cmbEstSource.SelectedIndex = 1
 } elseif ($initCfg.estSource -eq "keiz") {
     $cmbEstSource.SelectedIndex = 2
@@ -1275,16 +1275,16 @@ $startUpdate = {
     $argList.Add((Format-ProcessArg $csvPath))
     if ($estSourceCode -eq "all") {
         $argList.Add("--est-source")
-        $argList.Add("keiz")
-        $keizOut = & $resolveVariantCsvPath $csvPath "keiz"
-        $komasanOut = & $resolveVariantCsvPath $csvPath "komasan"
+        $argList.Add("walkure")
         $walkureOut = & $resolveVariantCsvPath $csvPath "walkure"
+        $komasanOut = & $resolveVariantCsvPath $csvPath "komasan"
+        $keizOut = & $resolveVariantCsvPath $csvPath "keiz"
         $argList.Add("--also-est-csv")
-        $argList.Add((Format-ProcessArg ("keiz:" + $keizOut)))
+        $argList.Add((Format-ProcessArg ("walkure:" + $walkureOut)))
         $argList.Add("--also-est-csv")
         $argList.Add((Format-ProcessArg ("komasan:" + $komasanOut)))
         $argList.Add("--also-est-csv")
-        $argList.Add((Format-ProcessArg ("walkure:" + $walkureOut)))
+        $argList.Add((Format-ProcessArg ("keiz:" + $keizOut)))
     } else {
         $argList.Add("--est-source")
         $argList.Add($estSourceCode)
@@ -1336,7 +1336,7 @@ $btnApplyEstOnly.Add_Click({
     $estSourceCode = & $getEstSourceCode
     if ($estSourceCode -eq "none") {
         [System.Windows.Forms.MessageBox]::Show(
-            "推定難易度ソースが「推定値なし / 既存保持」になっています。`nBMS-IR / komasan / 両方作成 を選択してください。",
+            "推定難易度ソースが「推定値なし / 既存保持」になっています。`nwalkure / komasan / keiz / 全ソース一括 を選択してください。",
             "確認",
             [System.Windows.Forms.MessageBoxButtons]::OK,
             [System.Windows.Forms.MessageBoxIcon]::Information
@@ -1404,16 +1404,16 @@ $btnApplyEstOnly.Add_Click({
     }
     if ($estSourceCode -eq "all") {
         $argList.Add("--est-source")
-        $argList.Add("keiz")
-        $keizOut = & $resolveVariantCsvPath $destCsv "keiz"
-        $komasanOut = & $resolveVariantCsvPath $destCsv "komasan"
+        $argList.Add("walkure")
         $walkureOut = & $resolveVariantCsvPath $destCsv "walkure"
+        $komasanOut = & $resolveVariantCsvPath $destCsv "komasan"
+        $keizOut = & $resolveVariantCsvPath $destCsv "keiz"
         $argList.Add("--also-est-csv")
-        $argList.Add((Format-ProcessArg ("keiz:" + $keizOut)))
+        $argList.Add((Format-ProcessArg ("walkure:" + $walkureOut)))
         $argList.Add("--also-est-csv")
         $argList.Add((Format-ProcessArg ("komasan:" + $komasanOut)))
         $argList.Add("--also-est-csv")
-        $argList.Add((Format-ProcessArg ("walkure:" + $walkureOut)))
+        $argList.Add((Format-ProcessArg ("keiz:" + $keizOut)))
     } else {
         $argList.Add("--est-source")
         $argList.Add($estSourceCode)

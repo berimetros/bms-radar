@@ -168,6 +168,7 @@ D_{\text{scr/gim/dly}} = 0.45 \cdot \text{raw\_notes} + 0.55 \cdot (0.55 \cdot \
 - 第三期 Overjoy（`★★`）
 - Stellaverse 正式表（`st`, `sl`, `sn`, `so`, `sr`）
 - LN 難易度表（`◆`, `◆◆`）
+- Luminous 難易度表（`ln`）
 
 ### 3.2 クリア力 (`Clear Skill`)
 各譜面の軸レーダー値 $`R_a`$ に対して、クリアランプ係数と BP（ミスカウント）加点を合成します：

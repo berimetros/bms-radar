@@ -87,7 +87,7 @@ function printUsage() {
       "  --emit-lua-from-csv <path> Generate companion .lua DB directly from an existing CSV file",
       "  --clamp-csv <path>         Clamp 8-axis scores in an existing CSV to 0..500 and regenerate .lua DB",
       "  --enrich-bmsir-csv <path>  Enrich an existing CSV with estimated difficulty columns (no chart re-analysis; optional --out <destCsv>)",
-      "  --est-source <src>         Estimated difficulty source: bmsir (default), komasan, walkure, or none",
+      "  --est-source <src>         Estimated difficulty source: walkure (default), komasan, keiz, or none",
       "  --also-est-csv <src:path>  Also write an additional CSV/Lua copy enriched with another estimate source (repeatable, e.g. komasan:radar_komasan.csv)",
       "  --no-bmsir                 Alias for --est-source none",
       "  --refresh-est              Ignore local estimate cache and force re-fetch from URL (alias: --refresh-bmsir)",
@@ -116,7 +116,7 @@ function parseArgs(argv) {
   let emitLuaFromCsv = null;
   let clampCsv = null;
   let enrichBmsirCsv = null;
-  let estSource = "keiz";
+  let estSource = "walkure";
   let noBmsir = false;
   let refreshBmsir = false;
   let bmsirHeaderUrl = null;
@@ -147,11 +147,11 @@ function parseArgs(argv) {
       noBmsir = true;
       estSource = "none";
     } else if (a === "--est-source") {
-      if (i + 1 >= argv.length) throw new Error("--est-source requires an argument (keiz|komasan|walkure|none)");
+      if (i + 1 >= argv.length) throw new Error("--est-source requires an argument (walkure|komasan|keiz|none)");
       let v = String(argv[++i]).trim().toLowerCase();
       if (v === "bmsir") v = "none";
       if (v !== "komasan" && v !== "walkure" && v !== "keiz" && v !== "none") {
-        throw new Error(`Invalid --est-source '${v}' (expected keiz, komasan, walkure, or none)`);
+        throw new Error(`Invalid --est-source '${v}' (expected walkure, komasan, keiz, or none)`);
       }
       estSource = v;
       noBmsir = v === "none";
@@ -200,12 +200,12 @@ function parseArgs(argv) {
       const spec = String(argv[++i]);
       const colon = spec.indexOf(":");
       if (colon <= 0 || colon >= spec.length - 1) {
-        throw new Error(`Invalid --also-est-csv '${spec}' (expected '<bmsir|komasan|walkure|keiz>:<csvPath>')`);
+        throw new Error(`Invalid --also-est-csv '${spec}' (expected '<walkure|komasan|keiz>:<csvPath>')`);
       }
       const src = spec.slice(0, colon).trim().toLowerCase();
       const dest = spec.slice(colon + 1).trim();
       if ((src !== "komasan" && src !== "walkure" && src !== "keiz") || !dest) {
-        throw new Error(`Invalid --also-est-csv '${spec}' (source must be keiz, komasan, or walkure)`);
+        throw new Error(`Invalid --also-est-csv '${spec}' (source must be walkure, komasan, or keiz)`);
       }
       alsoEstCsvs.push({ source: src, outPath: dest });
     } else if (a === "--progress-file") {

@@ -177,9 +177,11 @@ $cfgSkinDir = ""
 $cfgSongDbPath = ""
 $cfgFolders = @()
 $cfgCsvPath = ""
+$guiCfg = $null
 if (Test-Path -LiteralPath $ConfigPath -PathType Leaf) {
     try {
         $obj = (Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8) | ConvertFrom-Json
+        $guiCfg = $obj
         if ($obj.PSObject.Properties.Match("engine").Count -gt 0 -and $obj.engine) {
             $en = ([string]$obj.engine).Trim().ToLower()
             if ($en -in @("bmz", "beatoraja")) { $cfgEngine = $en }
@@ -289,7 +291,7 @@ try {
     }
     $argList.Add("--out")
     $argList.Add((Format-ProcessArg $CsvPath))
-    $estSourceCode = "komasan"
+    $estSourceCode = "walkure"
     if ($guiCfg -and $guiCfg.PSObject.Properties.Match("estSource").Count -gt 0 -and -not [string]::IsNullOrWhiteSpace([string]$guiCfg.estSource)) {
         $es = ([string]$guiCfg.estSource).Trim().ToLower()
         if ($es -in @("all", "komasan", "walkure", "keiz", "none")) { $estSourceCode = $es }
@@ -300,15 +302,15 @@ try {
     if ($estSourceCode -eq "all") {
         $argList.Add("--est-source")
         $argList.Add("none")
-        $keizCsvPath = Join-Path $varCsvDir ("est_keiz" + $varCsvExt)
-        $komasanCsvPath = Join-Path $varCsvDir ("est_komasan" + $varCsvExt)
         $walkureCsvPath = Join-Path $varCsvDir ("est_walkure" + $varCsvExt)
+        $komasanCsvPath = Join-Path $varCsvDir ("est_komasan" + $varCsvExt)
+        $keizCsvPath = Join-Path $varCsvDir ("est_keiz" + $varCsvExt)
         $argList.Add("--also-est-csv")
-        $argList.Add((Format-ProcessArg ("keiz:" + $keizCsvPath)))
+        $argList.Add((Format-ProcessArg ("walkure:" + $walkureCsvPath)))
         $argList.Add("--also-est-csv")
         $argList.Add((Format-ProcessArg ("komasan:" + $komasanCsvPath)))
         $argList.Add("--also-est-csv")
-        $argList.Add((Format-ProcessArg ("walkure:" + $walkureCsvPath)))
+        $argList.Add((Format-ProcessArg ("keiz:" + $keizCsvPath)))
     } else {
         $argList.Add("--est-source")
         $argList.Add($estSourceCode)
@@ -439,7 +441,7 @@ try {
                             $prg.Style = [System.Windows.Forms.ProgressBarStyle]::Continuous
                             $prg.Value = 1000
                             $lblMain.Text = "CSV / Lua 書き込み中... (合計 $($p.totalOutputRows) 行)"
-                            $lblSub.Text = "3ソース (keiz / komasan / walkure) を反映しています..."
+                            $lblSub.Text = if ($estSourceCode -eq "all") { "3ソース (walkure / komasan / keiz) を反映しています..." } else { "推定難易度データ ($estSourceCode) を反映しています..." }
                         }
                     }
                 } catch {}

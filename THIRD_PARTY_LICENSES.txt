@@ -38,5 +38,5 @@ SOFTWARE.
 ---
 
 ## External Data Sources (Fetched on-demand by the user; NOT bundled in this package)
-- komasan 推定難易度表: https://komasan.xyz/bms-tool/estimate/
 - walkure 発狂BMS難易度推定表: http://walkure.net/hakkyou/bms.html
+- komasan 推定難易度表: https://komasan.xyz/bms-tool/estimate/

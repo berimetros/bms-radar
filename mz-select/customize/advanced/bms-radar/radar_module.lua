@@ -36,11 +36,11 @@ parts.property = {
 		{name = "超軽量 (枠線のみ)", op = OP_RADAR_LITE_WIRE}
 	}, def = IS_LUAJ and "ON (軽量)" or "OFF"},
 	{name = "推定難易度ソース", item = {
-		{name = "komasan (est_komasan)",          op = OP_EST_KOMASAN},
 		{name = "walkure (est_walkure)",          op = OP_EST_WALKURE},
+		{name = "komasan (est_komasan)",          op = OP_EST_KOMASAN},
 		{name = "keiz_BMS Difficulty (est_keiz)", op = OP_EST_KEIZ},
 		{name = "非表示",                          op = OP_EST_OFF}
-	}, def = "komasan (est_komasan)"},
+	}, def = "walkure (est_walkure)"},
 }
 
 local function load_chart(parts_position, use_bar)
@@ -301,15 +301,17 @@ local function load_chart(parts_position, use_bar)
 
 		local est_opt = skin_config.option["推定難易度ソース"]
 		local est_hide = (est_opt == OP_EST_OFF)
-		local est_src_key = "keiz"
-		if est_opt == OP_EST_KOMASAN then
+		local est_src_key = "walkure"
+		if est_opt == OP_EST_KEIZ then
+			est_src_key = "keiz"
+		elseif est_opt == OP_EST_KOMASAN then
 			est_src_key = "komasan"
 		elseif est_opt == OP_EST_WALKURE then
 			est_src_key = "walkure"
 		end
 
-		local lua_files = {"radar.lua", "radar_" .. est_src_key .. ".lua", "radar_keiz.lua", "radar_komasan.lua", "radar_walkure.lua"}
-		local csv_files = {"radar.csv", "radar_" .. est_src_key .. ".csv", "radar_keiz.csv", "radar_komasan.csv", "radar_walkure.csv"}
+		local lua_files = {"radar.lua", "radar_" .. est_src_key .. ".lua", "radar_walkure.lua", "radar_komasan.lua", "radar_keiz.lua"}
+		local csv_files = {"radar.csv", "radar_" .. est_src_key .. ".csv", "radar_walkure.csv", "radar_komasan.csv", "radar_keiz.csv"}
 
 		local function load_lua_db_at(p)
 			if is_luaj and _G then _G.BMS_RADAR_SLIM_DB = true end

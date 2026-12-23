@@ -463,7 +463,7 @@ function loadTableLabelMapsFromBmzDb(bmzDbPath) {
   };
 
   // Official tables eligible for Player Skill Top 20 calculation:
-  // 発狂BMS難易度表(★), 第三期Overjoy(★★), Stellaverse(st,sl,sn,so,sr), LN難易度表(◆,◆◆)
+  // 発狂BMS難易度表(★), 第三期Overjoy(★★), Stellaverse(st,sl,sn,so,sr), LN難易度表(◆,◆◆), Luminous(ln)
   const isSkillEligibleTable = (sym, tableName) => {
     const s = String(sym || "").trim();
     const tn = String(tableName || "");
@@ -472,6 +472,7 @@ function loadTableLabelMapsFromBmzDb(bmzDbPath) {
     if (s === "★" && /発狂/.test(tn)) return true;
     if (s === "★★" && /Overjoy/i.test(tn)) return true;
     if ((s === "◆" || s === "◆◆") && /LN/i.test(tn)) return true;
+    if (s.toLowerCase() === "ln" && /Luminous/i.test(tn)) return true;
     return false;
   };
 
@@ -1962,7 +1963,209 @@ function buildSourceAnalysis(charts, sourceKey) {
   };
 }
 
+function stripLuaComments(src) {
+  return String(src || "")
+    .replace(/--\[(=*)\[[\s\S]*?\]\1\]/g, "")
+    .replace(/--[^\r\n]*/g, "");
+}
+
+function countLuaPropertyOps(src) {
+  const cleaned = stripLuaComments(src);
+  const m = cleaned.match(/\bget_property_op\s*\(\s*\)/g);
+  return m ? m.length : 0;
+}
+
+function parseEstSourceFromLabel(val) {
+  if (val === null || val === undefined) return { matched: false, source: null };
+  const raw = String(val).trim();
+  const low = raw.toLowerCase();
+  if (low.includes("walkure")) return { matched: true, source: "walkure" };
+  if (low.includes("komasan")) return { matched: true, source: "komasan" };
+  if (low.includes("keiz")) return { matched: true, source: "keiz" };
+  if (raw.includes("非表示") || low === "off" || low === "none" || low === "hide") {
+    return { matched: true, source: null };
+  }
+  return { matched: false, source: null };
+}
+
+function detectBeatorajaEstOpMap(profileDir, radarDir, skinEntry) {
+  const advCandidates = [];
+  if (radarDir) {
+    advCandidates.push(path.resolve(radarDir, "..", ".."));
+  }
+  if (skinEntry && skinEntry.path) {
+    const bRoot = path.resolve(profileDir, "..", "..");
+    const skinDir = path.isAbsolute(skinEntry.path)
+      ? skinEntry.path
+      : path.join(bRoot, String(skinEntry.path));
+    const resolvedSkinDir = fs.existsSync(skinDir) && fs.statSync(skinDir).isFile()
+      ? path.dirname(skinDir)
+      : skinDir;
+    advCandidates.push(path.join(resolvedSkinDir, "customize", "advanced"));
+  }
+
+  for (const advDir of advCandidates) {
+    const enablePath = path.join(advDir, "enable.txt");
+    if (!fs.existsSync(enablePath)) continue;
+    try {
+      const lines = fs.readFileSync(enablePath, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/);
+      let op = 899;
+      let foundDefaultChart = false;
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#")) continue;
+        const norm = line.replace(/\\/g, "/");
+        if (norm === "default_chart/parts.lua") {
+          foundDefaultChart = true;
+          break;
+        }
+        const partPath = path.join(advDir, norm);
+        if (fs.existsSync(partPath)) {
+          op += countLuaPropertyOps(fs.readFileSync(partPath, "utf8"));
+        }
+      }
+      if (!foundDefaultChart) continue;
+      const dcPath = path.join(advDir, "default_chart", "parts.lua");
+      if (fs.existsSync(dcPath)) {
+        op += countLuaPropertyOps(fs.readFileSync(dcPath, "utf8"));
+      }
+      const rmPath = path.join(advDir, "bms-radar", "radar_module.lua");
+      if (fs.existsSync(rmPath)) {
+        const rmCleaned = stripLuaComments(fs.readFileSync(rmPath, "utf8"));
+        const estDeclRe = /\blocal\s+(OP_EST_(?:KEIZ|KOMASAN|WALKURE|OFF))\s*=\s*get_property_op\s*\(\s*\)/g;
+        const opMap = {};
+        let firstIdx = -1;
+        let m;
+        while ((m = estDeclRe.exec(rmCleaned)) !== null) {
+          if (firstIdx < 0) firstIdx = m.index;
+          const varName = m[1];
+          const srcKey =
+            varName === "OP_EST_KEIZ" ? "keiz" :
+            varName === "OP_EST_KOMASAN" ? "komasan" :
+            varName === "OP_EST_WALKURE" ? "walkure" : null;
+          opMap[op + Object.keys(opMap).length + 1] = srcKey;
+        }
+        if (firstIdx >= 0) {
+          const beforeOps = countLuaPropertyOps(rmCleaned.slice(0, firstIdx));
+          const finalMap = {};
+          const keys = Object.keys(opMap).map(Number).sort((a, b) => a - b);
+          for (const k of keys) {
+            finalMap[k + beforeOps] = opMap[k];
+          }
+          return finalMap;
+        }
+      }
+      return {
+        [op + 6]: "keiz",
+        [op + 7]: "komasan",
+        [op + 8]: "walkure",
+        [op + 9]: null,
+      };
+    } catch {}
+  }
+  return null;
+}
+
+function detectSkinEstSource(scoreDbPath, radarDir) {
+  if (!scoreDbPath) return { source: null, reason: "no-score-db" };
+  const profileDir = path.dirname(scoreDbPath);
+
+  // 1. BMZ Player: profile.toml -> [skin.select_options]
+  const tomlPath = path.join(profileDir, "profile.toml");
+  if (fs.existsSync(tomlPath)) {
+    try {
+      const lines = fs.readFileSync(tomlPath, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/);
+      let inSelectOptions = false;
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#")) continue;
+        if (line.startsWith("[")) {
+          inSelectOptions = (line === "[skin.select_options]");
+          continue;
+        }
+        if (inSelectOptions) {
+          const m = line.match(/^"推定難易度ソース"\s*=\s*"([^"]*)"/);
+          if (m) {
+            const parsed = parseEstSourceFromLabel(m[1]);
+            if (parsed.matched) {
+              return { source: parsed.source, reason: "skin:profile.toml" };
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // 2. beatoraja / LR2oraja: config_player.json -> skin[5] (or skin entry with "推定難易度ソース")
+  const cfgPath = path.join(profileDir, "config_player.json");
+  if (fs.existsSync(cfgPath)) {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8").replace(/^\uFEFF/, ""));
+      if (Array.isArray(cfg.skin)) {
+        const hasEstOpt = (s) =>
+          s && s.properties && Array.isArray(s.properties.option) &&
+          s.properties.option.some((o) => o && o.name === "推定難易度ソース");
+        let skinEntry = hasEstOpt(cfg.skin[5]) ? cfg.skin[5] : cfg.skin.find(hasEstOpt);
+        if (skinEntry) {
+          const optMap = {};
+          for (const o of skinEntry.properties.option) {
+            if (o && o.name !== undefined) optMap[o.name] = Number(o.value);
+          }
+          const estVal = optMap["推定難易度ソース"];
+          if (Number.isFinite(estVal)) {
+            const opMap = detectBeatorajaEstOpMap(profileDir, radarDir, skinEntry);
+            if (opMap && Object.prototype.hasOwnProperty.call(opMap, estVal)) {
+              return { source: opMap[estVal], reason: `skin:config_player.json(op=${estVal})` };
+            }
+            // Fallback: default op layout (917=keiz, 918=komasan, 919=walkure, 920=off) verified against adjacent options
+            const liteVal = optMap["描画軽量化 (beatoraja推奨)"];
+            const animVal = optMap["チャートアニメーション"];
+            if (
+              Number.isFinite(liteVal) && liteVal >= 914 && liteVal <= 916 &&
+              Number.isFinite(animVal) && animVal >= 912 && animVal <= 913
+            ) {
+              const fbMap = { 917: "keiz", 918: "komasan", 919: "walkure", 920: null };
+              if (Object.prototype.hasOwnProperty.call(fbMap, estVal)) {
+                return { source: fbMap[estVal], reason: `skin:config_player.json(op=${estVal},fallback)` };
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return { source: null, reason: "not-found" };
+}
+
+function resolveDefaultEstSource(scoreDbPath, radarDir, sources, guiCfg) {
+  const validSources = ["walkure", "komasan", "keiz"];
+  const allEmpty = validSources.every((k) => !sources[k] || sources[k].matchedCount === 0);
+  const isUsable = (s) => validSources.includes(s) && (allEmpty || (sources[s] && sources[s].matchedCount > 0));
+
+  const detected = detectSkinEstSource(scoreDbPath, radarDir);
+  if (detected.source && isUsable(detected.source)) {
+    return detected;
+  }
+
+  if (guiCfg && guiCfg.estSource) {
+    const g = String(guiCfg.estSource).trim().toLowerCase();
+    if (isUsable(g)) {
+      return { source: g, reason: "gui-config.json" };
+    }
+  }
+
+  for (const k of validSources) {
+    if (sources[k] && sources[k].matchedCount > 0) {
+      return { source: k, reason: "first-available" };
+    }
+  }
+
+  return { source: "walkure", reason: "default" };
+}
+
 function buildHtmlReport(payload) {
+  const defSrc = payload.defaultSource || "walkure";
   const jsonStr = JSON.stringify(payload).replace(/<\/script>/gi, "<\\/script>");
   return `<!DOCTYPE html>
 <html lang="ja">
@@ -2154,9 +2357,9 @@ function buildHtmlReport(payload) {
     </div>
     <div class="tabs" style="margin-bottom:0;">
       <span style="color:var(--muted);font-size:13px;font-weight:700;">推定難易度ソース:</span>
-      <button class="tab-btn active" data-src="keiz">keiz (st/sl)</button>
-      <button class="tab-btn" data-src="komasan">komasan (E/N/H)</button>
-      <button class="tab-btn" data-src="walkure">walkure (E/N/H)</button>
+      <button class="tab-btn${defSrc === "walkure" ? " active" : ""}" data-src="walkure">walkure (E/N/H)</button>
+      <button class="tab-btn${defSrc === "komasan" ? " active" : ""}" data-src="komasan">komasan (E/N/H)</button>
+      <button class="tab-btn${defSrc === "keiz" ? " active" : ""}" data-src="keiz">keiz (st/sl)</button>
       <button class="cal-btn" id="toggleCfgBtn" style="padding:7px 12px;">⚙ 表示設定</button>
     </div>
   </div>
@@ -2183,7 +2386,7 @@ function buildHtmlReport(payload) {
 
   <div class="card">
     <h2 style="justify-content:space-between;flex-wrap:wrap;">
-      <span>プレイヤースキル（10軸レーダー Top 20 枠 — クリア力 / スコア力 分離） <span style="font-size:11px;font-weight:400;color:var(--muted);">対象: ★ / ★★ / st,sl,sn,so,sr / ◆</span></span>
+      <span>プレイヤースキル（10軸レーダー Top 20 枠 — クリア力 / スコア力 分離） <span style="font-size:11px;font-weight:400;color:var(--muted);">対象: ★ / ★★ / st,sl,sn,so,sr / ◆ / ln</span></span>
       <span style="display:flex;gap:6px;font-size:12px;">
         <button class="cal-btn skill-mode-btn" data-smode="both" style="border-color:var(--accent);">両方</button>
         <button class="cal-btn skill-mode-btn" data-smode="clear">クリア力のみ</button>
@@ -2565,7 +2768,7 @@ const AXES = DATA.axes;
 const AXIS_MAP = Object.fromEntries(AXES.map(a => [a.key, a]));
 const LAMP_NAMES = {0:"NOPLAY",1:"FAILED",2:"ASSIST",3:"EASY",4:"NORMAL",5:"HARD",6:"EX-HARD",7:"FC",8:"PERFECT",9:"MAX"};
 
-let currentSrc = "keiz";
+let currentSrc = DATA.defaultSource || "walkure";
 let currentView = "cumulative";
 let skillRadarMode = "both";
 let selectedSkillAxis = "notes";
@@ -3811,10 +4014,13 @@ function main() {
   console.log(`[INFO] Matched ${charts.length}/${byChart.size} played charts with radar DB.`);
 
   const sources = {
-    keiz: buildSourceAnalysis(charts, "keiz"),
-    komasan: buildSourceAnalysis(charts, "komasan"),
     walkure: buildSourceAnalysis(charts, "walkure"),
+    komasan: buildSourceAnalysis(charts, "komasan"),
+    keiz: buildSourceAnalysis(charts, "keiz"),
   };
+  const guiCfg = loadSharedGuiConfig();
+  const defaultSrcInfo = resolveDefaultEstSource(scoreDbPath, args.radarDir, sources, guiCfg);
+  console.log(`[INFO] Default estimate source: ${defaultSrcInfo.source} (${defaultSrcInfo.reason})`);
   const playerSkill = computePlayerSkill(charts, radarIntegrity);
   attachDailySkillDeltas(charts, playerSkill, dailyMap, dayRollbackMap, latestPlayDate, 90);
 
@@ -3858,6 +4064,7 @@ function main() {
     generatedAt,
     todayDate,
     latestPlayDate,
+    defaultSource: defaultSrcInfo.source,
     axes: AXES,
     bpmBands: BPM_BANDS.map((b) => ({ key: b.key, label: b.label })),
     summary: {
