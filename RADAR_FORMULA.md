@@ -2,7 +2,7 @@
 
 本ドキュメントは `bms-radar`（10 軸ノーツレーダー：`analyzer.js`）および `bms-radar Analytics`（プレイヤースキル解析：`play-analyzer.js` / `integrity.js`）における算出仕様をまとめた技術リファレンスです。
 
-- **現行公式計算式指紋 (`Formula Hash`)**: `5c8c78f7`
+- **現行公式計算式指紋 (`Formula Hash`)**: `9e9465d0`
 - **スコアレンジ**: 各軸 `0` 〜 `500`（整数）
 
 ---
@@ -15,7 +15,7 @@
 | レーダー値 | 難易度感の目安 |
 | :---: | :--- |
 | **100** | ★1〜★3 / 通常発狂入門クラス |
-| **200** | ★10〜sl5 / ◆10 クラス（レーダー外枠の基準ライン） |
+| **200** | ★10〜★16 / ◆10 クラス（レーダー外枠の基準ライン） |
 | **300** | st0〜st3 / ◆16 クラス |
 | **400** | st10 / ◆24 / SB10 / 縦9〜10 クラス（オーバーフロー開始点） |
 | **400〜500** | 限界突破帯（対数圧縮により 500 = st12 限界級に漸近） |
@@ -23,9 +23,9 @@
 ### 1.2 オーバーフロー対数圧縮（400〜500）
 `400` 以下のスコアはそのまま出力し、`400` を超えた超過分 $e = s - 400$ に対して対数圧縮を適用して `500` を上限とします：
 
-$$
+```math
 s_{\text{final}} = 400 + 100 \cdot \frac{\ln(1 + e / A)}{\ln(1 + S / A)}
-$$
+```
 
 - 通常軸：$A = 60.0,\; S = 800.0$
 - 縦連 (`jack`)：$A = 120.0,\; S = 2000.0$（極端な縦連打コレクション譜面での発散を抑制）
@@ -44,15 +44,21 @@ $$
 各軸はまず譜面から生特徴量 `raw_*` を抽出し、次にキャリブレーション関数 `applyCurve(raw, curve, allRaw)` を通してスコア化します。
 ここで、LN / スクラッチ / ギミック / 縦連 / ディレイの 5 軸は **譜面のベース密度** $D$ を掛け合わせることで、「要素の量」だけでなく「実際のクリア難度」を反映させています：
 
-- $D_{\text{ln/jack}} = 0.50 \cdot \text{raw\_notes} + 0.50 \cdot (0.55 \cdot \text{raw\_peak})$
-- $D_{\text{scr/gim/dly}} = 0.45 \cdot \text{raw\_notes} + 0.55 \cdot (0.55 \cdot \text{raw\_peak})$
+```math
+D_{\text{ln/jack}} = 0.50 \cdot \text{raw\_notes} + 0.50 \cdot (0.55 \cdot \text{raw\_peak})
+```
+
+```math
+D_{\text{scr/gim/dly}} = 0.45 \cdot \text{raw\_notes} + 0.55 \cdot (0.55 \cdot \text{raw\_peak})
+```
 
 ### ① 物量 (`notes`)
 - **特徴量 (`raw_notes`)**: 譜面の純粋な平均密度 $\text{totalNotes} / \text{durationSec}$ [notes/s]
 - **変換式**:
-  $$
-  \text{notes} = 2.64 \cdot (\text{raw\_notes})^{1.47}
-  $$
+
+```math
+\text{notes} = 2.64 \cdot (\text{raw\_notes})^{1.47}
+```
 
 ### ② 瞬間密度 (`peak`)
 - **特徴量 (`raw_peak`)**:
@@ -60,62 +66,70 @@ $$
   - 瞬間ピーク $P_{\text{tight}} = 0.65 \cdot P_{1\text{s}} + 0.35 \cdot P_{2\text{s}}$
   - `totalFocus` に応じた比率 $\alpha = 0.25 + 0.70 \cdot \text{totalFocus}$ で合成：$(1 - \alpha) P_{\text{sust}} + \alpha P_{\text{tight}}$
 - **変換式**:
-  $$
-  \text{peak} = 1.2186 \cdot (\text{raw\_peak})^{1.47}
-  $$
+
+```math
+\text{peak} = 1.2186 \cdot (\text{raw\_peak})^{1.47}
+```
 
 ### ③ 同時押し (`chord`)
 - **特徴量 (`raw_chord`)**:
   - 2ms 以内の鍵盤同時押しをグルーピングし、鍵盤数 $k$ に応じた重み付けを適用（7 鍵全押しは 5〜6 鍵相当の `5.55` へ割引し、全押しガチ押し譜面での過剰膨張を抑制）。
   - 前後 2 ステップの同時押し連続性（`kAdj`）・局所レート上限（`8.8 Hz` 飽和で 16 分微縦連乱打の混入を抑制）・高速同時押し負荷を加味し、平均・10s/4s/2s 窓ピークを合成。
 - **変換式**:
-  $$
-  \text{chord} = 53.0 \cdot (\text{raw\_chord})^{0.49}
-  $$
+
+```math
+\text{chord} = 53.0 \cdot (\text{raw\_chord})^{0.49}
+```
 
 ### ④ LN / 長押し (`ln`)
 - **特徴量 (`raw_ln`)**: LN 本数・保持時間・同時拘束本数（LN 押さえ中の他レーン打鍵負荷）を合算。
 - **変換式**（`◆10 ≈ 200`, `◆16 ≈ 300`, `◆24 ≈ 400` 基準）:
-  $$
-  \text{ln} = 47.5 \cdot \big(\ln(1 + 0.35 \cdot \text{raw\_ln})\big)^{0.78} \cdot \max(1, D)^{0.52} \cdot \big(0.65 + 0.35 \cdot \min(1, \text{raw\_ln}/2.0)\big)
-  $$
+
+```math
+\text{ln} = 47.5 \cdot \big(\ln(1 + 0.35 \cdot \text{raw\_ln})\big)^{0.78} \cdot \max(1, D)^{0.52} \cdot \big(0.65 + 0.35 \cdot \min(1, \text{raw\_ln}/2.0)\big)
+```
 
 ### ⑤ スクラッチ (`scratch`)
 - **特徴量 (`raw_scratch`)**: 皿単体・皿複合（±120ms 以内の鍵盤同時）・連皿（50〜180ms 間隔）・BSS（ロング皿＋拘束中鍵盤）を加重集計。
 - **変換式**（Scramble `SB10 ≈ 400` 基準）:
-  $$
-  \text{scratch} = 49.5 \cdot \big(\ln(1 + 0.22 \cdot \text{raw\_scratch})\big)^{1.05} \cdot \max(1, D)^{0.44} \cdot \big(0.65 + 0.35 \cdot \min(1, \text{raw\_scratch}/2.5)\big)
-  $$
+
+```math
+\text{scratch} = 49.5 \cdot \big(\ln(1 + 0.22 \cdot \text{raw\_scratch})\big)^{1.05} \cdot \max(1, D)^{0.44} \cdot \big(0.65 + 0.35 \cdot \min(1, \text{raw\_scratch}/2.5)\big)
+```
 
 ### ⑥ ギミック (`gimmick`)
-- **特徴量 (`raw_gimmick`)**: 視覚スクロール軌道 $S(t)$ モデルにより、ソフラン（基準速度からの $\log_2$ 偏差・速度帯の数・速度変化点）、STOP（45ms 以上の停止と前後ノーツ負荷）、地雷ノーツ（±300ms 以内の鍵盤近接負荷）、および**高頻度小節線ギミック**（小節長 `len < 0.5` かつ BPM 加味の実時間間隔 `dt < 0.25s` の連続小節線に対し、BPM 変化での二重計上を防ぐ上限キャップを掛けた上で前後 ±500ms にノーツが存在する区間のみ控えめに加算）を統合評価。
+- **特徴量 (`raw_gimmick`)**: 視覚スクロール軌道 $S(t)$ モデルにより、ソフラン（基準速度からの $\log_2$ 偏差・速度帯の数・速度変化点）、STOP（45ms 以上の停止と前後ノーツ負荷）、地雷ノーツ（±300ms 以内の鍵盤近接負荷）、および**高頻度小節線ギミック**（小節長 `len < 0.5` かつ BPM 加味の実時間間隔 `dt < 0.25s` の連続小節線に対し、BPM 変化での二重計上を防ぐ上限キャップを掛けた上で前後 ±500ms にノーツが存在する区間のみ時間積分で控えめに加算）を統合評価。
 - **変換式**:
-  $$
-  \text{gimmick} = 19.0 \cdot \big(\ln(1 + 0.50 \cdot \text{raw\_gimmick})\big)^{0.58} \cdot \max(1, D)^{0.80}
-  $$
+
+```math
+\text{gimmick} = 19.0 \cdot \big(\ln(1 + 0.50 \cdot \text{raw\_gimmick})\big)^{0.58} \cdot \max(1, D)^{0.80}
+```
 
 ### ⑦ 縦連 (`jack`)
 - **特徴量 (`raw_jack`)**:
   - 同一レーンの 3 連打以上（`6.0 〜 16.5 hits/s`）を主対象とし、長い軸縦連も 16 打まで対数評価。さらに `8.5 hits/s` 以上の高速 2 連打にも軽量重みを付与。
   - 平均・10s/4s 窓ピークを `totalFocus` で合成。
 - **変換式**:
-  $$
-  \text{jack} = 50.2 \cdot (\text{raw\_jack})^{0.26} \cdot \max(1, D)^{0.245} \cdot \big(0.55 + 0.45 \cdot \min(1, \text{raw\_jack}/1.5)\big)
-  $$
+
+```math
+\text{jack} = 50.2 \cdot (\text{raw\_jack})^{0.26} \cdot \max(1, D)^{0.245} \cdot \big(0.55 + 0.45 \cdot \min(1, \text{raw\_jack}/1.5)\big)
+```
 
 ### ⑧ ディレイ (`delay`)
 - **特徴量 (`raw_delay`)**: 異なるレーン間の極短時間差（ズレ押し・微ズレ階段・高速折り返し）の頻度と密度を評価。
 - **変換式**:
-  $$
-  \text{delay} = 18.6 \cdot \big(\ln(1 + 0.35 \cdot \text{raw\_delay})\big)^{0.62} \cdot \max(1, D)^{0.78} \cdot \big(0.70 + 0.30 \cdot \min(1, \text{raw\_delay}/2.0)\big)
-  $$
+
+```math
+\text{delay} = 18.6 \cdot \big(\ln(1 + 0.35 \cdot \text{raw\_delay})\big)^{0.62} \cdot \max(1, D)^{0.78} \cdot \big(0.70 + 0.30 \cdot \min(1, \text{raw\_delay}/2.0)\big)
+```
 
 ### ⑨ 軸 (`axis`)
 - **特徴量 (`raw_axis`)**: 一定間隔で同一レーンが反復しつつ、間に他レーンノーツが挟まる構造（交互・片手拘束・隣接負荷）を連続長・レート・同時負荷で評価。
 - **変換式**:
-  $$
-  \text{axis} = 80.49 \cdot \ln(1 + 0.14481 \cdot \text{raw\_axis})
-  $$
+
+```math
+\text{axis} = 80.49 \cdot \ln(1 + 0.14481 \cdot \text{raw\_axis})
+```
 
 ### ⑩ ガチ押し (`gachi`)
 - **特徴量 (`raw_gachi`)**:
@@ -123,9 +137,10 @@ $$
   - **縦連なしガチ押し**（BPM 110〜130 帯の 16 分同時混じり乱打など）は BPM 140 相当を上限に減衰。
   - **壁連打減衰**：完全同一レーン構成の壁連打は認識負荷が低いため `×0.08`、1 鍵違いの準壁連打は `×0.35` に減衰し、ばらけ型ガチ押しと適切に差別化。
 - **変換式**:
-  $$
-  \text{gachi} = 152.0 \cdot \ln(1 + 0.098 \cdot \text{raw\_gachi})
-  $$
+
+```math
+\text{gachi} = 152.0 \cdot \ln(1 + 0.098 \cdot \text{raw\_gachi})
+```
 
 ---
 
@@ -161,8 +176,8 @@ $$
 
 ## 4. 改変検知機構 (`integrity.js`)
 
-ローカル生成された `radar*.csv` の手動改ざんによるプレイヤースキル値の不正な水増しを検知するため、3 段構えの検証を行います：
+ローカル生成された `radar.csv` の手動改ざんによるプレイヤースキル値の不正な水増しを検知するため、3 段構えの検証を行います：
 
-1. **ファイル整合性署名（`.radar-integrity.json`）**: `cli.js` による CSV 書き出し時に、ファイル全体の SHA-256 と公式式指紋（`5c8c78f7`）を含む HMAC 署名を記録。
-2. **全曲 `raw_*` 再検算**: `play-analyzer.js` 読み込み時に全曲の `raw_*` から `computeScoresFromRaw()` で 10 軸スコアを再計算し、CSV 記載値と ±1 を超えるズレがある行を改ざん行として検出・スキル集計から除外。
-3. **レポートへのステータス明示**: HTML レポートのプレイヤースキル欄に `✓ 整合性OK (Formula: 5c8c78f7)` または赤警告 `⚠ 改変検知` を表示。
+1. **ファイル整合性署名（`.radar-integrity.json`）**: `cli.js` による CSV 書き出し時に、ファイル全体の SHA-256 と公式式指紋（`9e9465d0`）を含む HMAC 署名を記録。
+2. **全曲 `raw_*` 再検算**: `play-analyzer.js` 読み込み時に全曲の `raw_*` から `computeScoresFromRaw()` で 10 軸スコアを再計算し、CSV 記載値と丸め誤差許容範囲を超えるズレがある行を改ざん行として検出・スキル集計から除外。
+3. **レポートへのステータス明示**: HTML レポートのプレイヤースキル欄に `✓ 整合性OK (Formula: 9e9465d0)` または赤警告 `⚠ 改変検知` を表示。
