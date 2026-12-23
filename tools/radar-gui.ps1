@@ -344,27 +344,27 @@ function Save-GuiConfig {
 # --- Build Form ---
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "bms-radar"
-$form.ClientSize = New-Object System.Drawing.Size(694, 676)
-$form.MinimumSize = New-Object System.Drawing.Size(656, 640)
+$form.ClientSize = New-Object System.Drawing.Size(694, 738)
+$form.MinimumSize = New-Object System.Drawing.Size(656, 700)
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
 $form.Font = New-Object System.Drawing.Font("Meiryo UI", 9)
 
 $tabControl = New-Object System.Windows.Forms.TabControl
 $tabControl.Location = New-Object System.Drawing.Point(6, 6)
-$tabControl.Size = New-Object System.Drawing.Size(682, 664)
+$tabControl.Size = New-Object System.Drawing.Size(682, 726)
 $tabControl.Anchor = "Top,Bottom,Left,Right"
 $form.Controls.Add($tabControl)
 
 $tabMain = New-Object System.Windows.Forms.TabPage
 $tabMain.Text = "レーダー更新"
-$tabMain.Size = New-Object System.Drawing.Size(674, 636)
+$tabMain.Size = New-Object System.Drawing.Size(674, 698)
 $tabMain.UseVisualStyleBackColor = $true
 $tabMain.SuspendLayout()
 [void]$tabControl.TabPages.Add($tabMain)
 
 $tabSettings = New-Object System.Windows.Forms.TabPage
 $tabSettings.Text = "設定（本体・DB）"
-$tabSettings.Size = New-Object System.Drawing.Size(674, 636)
+$tabSettings.Size = New-Object System.Drawing.Size(674, 698)
 $tabSettings.UseVisualStyleBackColor = $true
 $tabSettings.SuspendLayout()
 [void]$tabControl.TabPages.Add($tabSettings)
@@ -473,13 +473,13 @@ $tabSettings.Controls.Add($lblSettingsHint)
 $grpFolders = New-Object System.Windows.Forms.GroupBox
 $grpFolders.Text = "1. 解析対象フォルダ（複数指定・エクスプローラーからのドラッグ＆ドロップ可）"
 $grpFolders.Location = New-Object System.Drawing.Point(10, 8)
-$grpFolders.Size = New-Object System.Drawing.Size(652, 175)
+$grpFolders.Size = New-Object System.Drawing.Size(652, 152)
 $grpFolders.Anchor = "Top,Left,Right"
 $tabMain.Controls.Add($grpFolders)
 
 $lstFolders = New-Object System.Windows.Forms.ListBox
-$lstFolders.Location = New-Object System.Drawing.Point(12, 22)
-$lstFolders.Size = New-Object System.Drawing.Size(492, 140)
+$lstFolders.Location = New-Object System.Drawing.Point(12, 20)
+$lstFolders.Size = New-Object System.Drawing.Size(492, 120)
 $lstFolders.Anchor = "Top,Bottom,Left,Right"
 $lstFolders.HorizontalScrollbar = $true
 $lstFolders.SelectionMode = [System.Windows.Forms.SelectionMode]::MultiExtended
@@ -488,58 +488,58 @@ $grpFolders.Controls.Add($lstFolders)
 
 $btnAddFolder = New-Object System.Windows.Forms.Button
 $btnAddFolder.Text = "フォルダ追加..."
-$btnAddFolder.Location = New-Object System.Drawing.Point(514, 22)
-$btnAddFolder.Size = New-Object System.Drawing.Size(130, 30)
+$btnAddFolder.Location = New-Object System.Drawing.Point(514, 20)
+$btnAddFolder.Size = New-Object System.Drawing.Size(130, 27)
 $btnAddFolder.Anchor = "Top,Right"
 $grpFolders.Controls.Add($btnAddFolder)
 
 $btnRemoveFolder = New-Object System.Windows.Forms.Button
 $btnRemoveFolder.Text = "選択削除"
-$btnRemoveFolder.Location = New-Object System.Drawing.Point(514, 58)
-$btnRemoveFolder.Size = New-Object System.Drawing.Size(130, 30)
+$btnRemoveFolder.Location = New-Object System.Drawing.Point(514, 51)
+$btnRemoveFolder.Size = New-Object System.Drawing.Size(130, 27)
 $btnRemoveFolder.Anchor = "Top,Right"
 $grpFolders.Controls.Add($btnRemoveFolder)
 
 $btnClearFolders = New-Object System.Windows.Forms.Button
 $btnClearFolders.Text = "全クリア"
-$btnClearFolders.Location = New-Object System.Drawing.Point(514, 94)
-$btnClearFolders.Size = New-Object System.Drawing.Size(130, 30)
+$btnClearFolders.Location = New-Object System.Drawing.Point(514, 82)
+$btnClearFolders.Size = New-Object System.Drawing.Size(130, 27)
 $btnClearFolders.Anchor = "Top,Right"
 $grpFolders.Controls.Add($btnClearFolders)
 
 $btnLoadBmz = New-Object System.Windows.Forms.Button
 $btnLoadBmz.Text = "BMZ設定から読込"
-$btnLoadBmz.Location = New-Object System.Drawing.Point(514, 132)
-$btnLoadBmz.Size = New-Object System.Drawing.Size(130, 30)
+$btnLoadBmz.Location = New-Object System.Drawing.Point(514, 113)
+$btnLoadBmz.Size = New-Object System.Drawing.Size(130, 27)
 $btnLoadBmz.Anchor = "Top,Right"
 $grpFolders.Controls.Add($btnLoadBmz)
 
 # 2. Output CSV Group
 $grpCsv = New-Object System.Windows.Forms.GroupBox
-$grpCsv.Text = "2. 出力・更新する CSV ファイル"
-$grpCsv.Location = New-Object System.Drawing.Point(10, 191)
-$grpCsv.Size = New-Object System.Drawing.Size(652, 62)
+$grpCsv.Text = "2. 出力・更新するレーダー CSV ファイル（radar.csv）"
+$grpCsv.Location = New-Object System.Drawing.Point(10, 166)
+$grpCsv.Size = New-Object System.Drawing.Size(652, 56)
 $grpCsv.Anchor = "Top,Left,Right"
 $tabMain.Controls.Add($grpCsv)
 
 $txtCsvPath = New-Object System.Windows.Forms.TextBox
-$txtCsvPath.Location = New-Object System.Drawing.Point(12, 24)
+$txtCsvPath.Location = New-Object System.Drawing.Point(12, 22)
 $txtCsvPath.Size = New-Object System.Drawing.Size(528, 24)
 $txtCsvPath.Anchor = "Top,Left,Right"
 $grpCsv.Controls.Add($txtCsvPath)
 
 $btnBrowseCsv = New-Object System.Windows.Forms.Button
 $btnBrowseCsv.Text = "参照..."
-$btnBrowseCsv.Location = New-Object System.Drawing.Point(550, 22)
+$btnBrowseCsv.Location = New-Object System.Drawing.Point(550, 20)
 $btnBrowseCsv.Size = New-Object System.Drawing.Size(90, 26)
 $btnBrowseCsv.Anchor = "Top,Right"
 $grpCsv.Controls.Add($btnBrowseCsv)
 
-# 3. Mode Group
+# 3. Radar Estimation Group
 $grpMode = New-Object System.Windows.Forms.GroupBox
-$grpMode.Text = "3. 更新モード"
-$grpMode.Location = New-Object System.Drawing.Point(10, 261)
-$grpMode.Size = New-Object System.Drawing.Size(652, 130)
+$grpMode.Text = "3. レーダー推定（更新モード・走査方式・実行）"
+$grpMode.Location = New-Object System.Drawing.Point(10, 228)
+$grpMode.Size = New-Object System.Drawing.Size(652, 136)
 $grpMode.Anchor = "Top,Left,Right"
 $tabMain.Controls.Add($grpMode)
 
@@ -564,61 +564,79 @@ $chkUseBmzDb.Size = New-Object System.Drawing.Size(624, 22)
 $chkUseBmzDb.Anchor = "Top,Left,Right"
 $grpMode.Controls.Add($chkUseBmzDb)
 
+$btnStart = New-Object System.Windows.Forms.Button
+$btnStart.Text = "全フォルダ更新"
+$btnStart.Location = New-Object System.Drawing.Point(14, 96)
+$btnStart.Size = New-Object System.Drawing.Size(150, 32)
+$btnStart.Font = New-Object System.Drawing.Font("Meiryo UI", 9.5, [System.Drawing.FontStyle]::Bold)
+$grpMode.Controls.Add($btnStart)
+
+$btnStartSelected = New-Object System.Windows.Forms.Button
+$btnStartSelected.Text = "選択フォルダのみ更新"
+$btnStartSelected.Location = New-Object System.Drawing.Point(172, 96)
+$btnStartSelected.Size = New-Object System.Drawing.Size(200, 32)
+$btnStartSelected.Font = New-Object System.Drawing.Font("Meiryo UI", 9.5, [System.Drawing.FontStyle]::Bold)
+$grpMode.Controls.Add($btnStartSelected)
+
+$btnCancel = New-Object System.Windows.Forms.Button
+$btnCancel.Text = "中止"
+$btnCancel.Location = New-Object System.Drawing.Point(380, 96)
+$btnCancel.Size = New-Object System.Drawing.Size(84, 32)
+$btnCancel.Enabled = $false
+$grpMode.Controls.Add($btnCancel)
+
+# 4. Difficulty Estimation Group
+$grpEst = New-Object System.Windows.Forms.GroupBox
+$grpEst.Text = "4. 難易度推定（推定ソース選択・推定値のみ個別反映）"
+$grpEst.Location = New-Object System.Drawing.Point(10, 372)
+$grpEst.Size = New-Object System.Drawing.Size(652, 84)
+$grpEst.Anchor = "Top,Left,Right"
+$tabMain.Controls.Add($grpEst)
+
 $lblEstSource = New-Object System.Windows.Forms.Label
-$lblEstSource.Text = "推定難易度:"
-$lblEstSource.Location = New-Object System.Drawing.Point(14, 98)
+$lblEstSource.Text = "推定ソース:"
+$lblEstSource.Location = New-Object System.Drawing.Point(14, 26)
 $lblEstSource.Size = New-Object System.Drawing.Size(78, 20)
-$grpMode.Controls.Add($lblEstSource)
+$grpEst.Controls.Add($lblEstSource)
 
 $cmbEstSource = New-Object System.Windows.Forms.ComboBox
 $cmbEstSource.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
-$cmbEstSource.Location = New-Object System.Drawing.Point(94, 95)
-$cmbEstSource.Size = New-Object System.Drawing.Size(356, 24)
+$cmbEstSource.Location = New-Object System.Drawing.Point(94, 23)
+$cmbEstSource.Size = New-Object System.Drawing.Size(366, 24)
+$cmbEstSource.Anchor = "Top,Left,Right"
 [void]$cmbEstSource.Items.Add("komasan (est_komasan.csv) [推奨・高速]")
 [void]$cmbEstSource.Items.Add("walkure (est_walkure.csv) [高速]")
 [void]$cmbEstSource.Items.Add("keiz_BMS Difficulty (est_keiz.csv) [オプション・初回重め]")
 [void]$cmbEstSource.Items.Add("全ソース一括 (komasan / walkure / keiz) [初回重め]")
 [void]$cmbEstSource.Items.Add("推定値なし / 既存保持")
-$grpMode.Controls.Add($cmbEstSource)
+$grpEst.Controls.Add($cmbEstSource)
 
 $btnApplyEstOnly = New-Object System.Windows.Forms.Button
-$btnApplyEstOnly.Text = "推定値のみCSV反映"
-$btnApplyEstOnly.Location = New-Object System.Drawing.Point(470, 94)
-$btnApplyEstOnly.Size = New-Object System.Drawing.Size(168, 26)
+$btnApplyEstOnly.Text = "推定値のみ反映"
+$btnApplyEstOnly.Location = New-Object System.Drawing.Point(470, 21)
+$btnApplyEstOnly.Size = New-Object System.Drawing.Size(168, 28)
+$btnApplyEstOnly.Font = New-Object System.Drawing.Font("Meiryo UI", 9, [System.Drawing.FontStyle]::Bold)
 $btnApplyEstOnly.Anchor = "Top,Right"
-$grpMode.Controls.Add($btnApplyEstOnly)
+$grpEst.Controls.Add($btnApplyEstOnly)
 
-# 4. Run / Progress / Log Area
-$btnStart = New-Object System.Windows.Forms.Button
-$btnStart.Text = "全フォルダ更新"
-$btnStart.Location = New-Object System.Drawing.Point(10, 401)
-$btnStart.Size = New-Object System.Drawing.Size(145, 34)
-$btnStart.Font = New-Object System.Drawing.Font("Meiryo UI", 9.5, [System.Drawing.FontStyle]::Bold)
-$tabMain.Controls.Add($btnStart)
+$lblEstNote = New-Object System.Windows.Forms.Label
+$lblEstNote.Text = "※ レーダー更新時にも選択ソースを同時出力します。「推定値のみ反映」は radar.csv を再解析せず est_*.csv/.lua のみ更新します。"
+$lblEstNote.ForeColor = [System.Drawing.Color]::DimGray
+$lblEstNote.Location = New-Object System.Drawing.Point(14, 54)
+$lblEstNote.Size = New-Object System.Drawing.Size(624, 22)
+$lblEstNote.Anchor = "Top,Left,Right"
+$grpEst.Controls.Add($lblEstNote)
 
-$btnStartSelected = New-Object System.Windows.Forms.Button
-$btnStartSelected.Text = "選択フォルダのみ更新"
-$btnStartSelected.Location = New-Object System.Drawing.Point(163, 401)
-$btnStartSelected.Size = New-Object System.Drawing.Size(195, 34)
-$btnStartSelected.Font = New-Object System.Drawing.Font("Meiryo UI", 9.5, [System.Drawing.FontStyle]::Bold)
-$tabMain.Controls.Add($btnStartSelected)
-
-$btnCancel = New-Object System.Windows.Forms.Button
-$btnCancel.Text = "中止"
-$btnCancel.Location = New-Object System.Drawing.Point(366, 401)
-$btnCancel.Size = New-Object System.Drawing.Size(84, 34)
-$btnCancel.Enabled = $false
-$tabMain.Controls.Add($btnCancel)
-
+# 5. Progress / Log Area
 $lblStatus = New-Object System.Windows.Forms.Label
 $lblStatus.Text = "待機中"
-$lblStatus.Location = New-Object System.Drawing.Point(10, 442)
+$lblStatus.Location = New-Object System.Drawing.Point(10, 464)
 $lblStatus.Size = New-Object System.Drawing.Size(652, 20)
 $lblStatus.Anchor = "Top,Left,Right"
 $tabMain.Controls.Add($lblStatus)
 
 $prgBar = New-Object System.Windows.Forms.ProgressBar
-$prgBar.Location = New-Object System.Drawing.Point(10, 466)
+$prgBar.Location = New-Object System.Drawing.Point(10, 488)
 $prgBar.Size = New-Object System.Drawing.Size(652, 20)
 $prgBar.Minimum = 0
 $prgBar.Maximum = 1000
@@ -626,8 +644,8 @@ $prgBar.Anchor = "Top,Left,Right"
 $tabMain.Controls.Add($prgBar)
 
 $txtLog = New-Object System.Windows.Forms.TextBox
-$txtLog.Location = New-Object System.Drawing.Point(10, 494)
-$txtLog.Size = New-Object System.Drawing.Size(652, 134)
+$txtLog.Location = New-Object System.Drawing.Point(10, 516)
+$txtLog.Size = New-Object System.Drawing.Size(652, 174)
 $txtLog.Multiline = $true
 $txtLog.ReadOnly = $true
 $txtLog.ScrollBars = [System.Windows.Forms.ScrollBars]::Vertical

@@ -1483,46 +1483,10 @@ const SKILL_CONFIG = {
   axisScaleMax: 1.25,
   // Clear-difficulty (★) anchor blend weight (only applied when estimated ★ is available)
   estAnchorWeight: 0.35,
-  // Score skill: per-axis reference EX rate (= 1.00x)
-  // Calibrated from Bokutachi IR PB distributions (notes = 88.89% AAA anchor; see .ir-score-calibration.json)
+  // Score skill: uniform AAA (8/9 = 88.8889%) reference EX rate (= 1.00x) across all axes
   scoreRefRate: 88.8889,
-  scoreRefRateByAxis: {
-    notes: 88.89,
-    peak: 89.15,
-    axis: 87.3,
-    delay: 84.53,
-    scratch: 78.01,
-    gimmick: 85.42,
-    ln: 85.3,
-    jack: 83.19,
-    gachi: 89.01,
-    chord: 93.94,
-  },
   scorePower: 1.35,
 };
-
-function loadIrScoreCalibration() {
-  const calPath = path.join(__dirname, ".ir-score-calibration.json");
-  try {
-    if (fs.existsSync(calPath)) {
-      const j = JSON.parse(fs.readFileSync(calPath, "utf8"));
-      if (j && j.scoreRefRateByAxis && typeof j.scoreRefRateByAxis === "object") {
-        return {
-          source: j.source || "Bokutachi IR",
-          generatedAt: j.generatedAt || "",
-          scoreRefRateByAxis: { ...SKILL_CONFIG.scoreRefRateByAxis, ...j.scoreRefRateByAxis },
-        };
-      }
-    }
-  } catch (err) {
-    console.warn(`[WARN] Could not read ${calPath}: ${err.message}`);
-  }
-  return {
-    source: "Bokutachi IR (cached defaults)",
-    generatedAt: "",
-    scoreRefRateByAxis: { ...SKILL_CONFIG.scoreRefRateByAxis },
-  };
-}
 
 function computeSkillCalibration(radarMain) {
   const prim16_20 = {};
@@ -1607,10 +1571,9 @@ function computePlayerSkill(charts, integrityInfo) {
   let scoreSum = 0;
 
   const eligibleCharts = charts.filter((c) => c.skillEligible && !c.tampered);
-  const irScoreCal = loadIrScoreCalibration();
+  const refRate = SKILL_CONFIG.scoreRefRate;
   for (let ai = 0; ai < AXES.length; ai++) {
     const ax = AXES[ai];
-    const refRate = irScoreCal.scoreRefRateByAxis[ax.key] || SKILL_CONFIG.scoreRefRate;
     const clearCands = [];
     const scoreCands = [];
 
@@ -3599,9 +3562,8 @@ function renderPlayerSkill() {
   const tbody = document.querySelector("#skillAxisTable tbody");
   tbody.innerHTML = axes.map(a => {
     const selStyle = a.key === selectedSkillAxis ? ' style="background:rgba(108,200,255,0.14);cursor:pointer;"' : ' style="cursor:pointer;"';
-    const meta = ' title="スコア基準レート ' + (a.scoreRefRate || 88.89).toFixed(2) + '% (IR実測)"';
-    return '<tr data-ax="' + a.key + '"' + selStyle + meta + '>' +
-      '<td><span class="axis-tag" style="background:' + a.color + '">' + esc(a.label) + '</span> <span style="color:var(--muted);font-size:10px;">基準 ' + (a.scoreRefRate || 88.9).toFixed(1) + '%</span></td>' +
+    return '<tr data-ax="' + a.key + '"' + selStyle + '>' +
+      '<td><span class="axis-tag" style="background:' + a.color + '">' + esc(a.label) + '</span></td>' +
       '<td class="num" style="color:var(--green);font-weight:800;">' + a.clearSkill.toFixed(1) + fmtSkillDelta(a.deltaClear, "var(--green)", 11) + '</td>' +
       '<td class="num" style="color:var(--muted);">' + a.clearLamp.toFixed(1) + '</td>' +
       '<td class="num" style="color:#ffc273;">+' + a.clearBp.toFixed(1) + '</td>' +
@@ -3619,7 +3581,7 @@ function renderPlayerSkill() {
   const curAx = axes.find(a => a.key === selectedSkillAxis) || axes[0];
   document.getElementById("skillTopTitle").textContent =
     curAx.label + " — " + (selectedSkillKind === "clear" ? "クリア力" : "スコア力") + " 対象枠 Top " + ps.topN +
-    (selectedSkillKind === "score" ? (" (IR基準レート " + (curAx.scoreRefRate || 88.9).toFixed(1) + "%)") : "");
+    (selectedSkillKind === "score" ? " (AAA = 88.89% 基準)" : "");
   const thead = document.querySelector("#skillTopTable thead");
   const topBody = document.querySelector("#skillTopTable tbody");
   if (selectedSkillKind === "clear") {

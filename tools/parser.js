@@ -364,9 +364,20 @@ function parseBms(buf, precomputedMd5 = null) {
     if (ev.measure > maxMeasure) maxMeasure = ev.measure;
   }
   const measureStartBeat = [0];
+  let hasShortMeasure = false;
   for (let m = 0; m <= maxMeasure + 1; m++) {
     const len = measureLen[m] !== undefined ? measureLen[m] : 1.0;
+    if (m <= maxMeasure && len > 0 && len < 0.5) hasShortMeasure = true;
     measureStartBeat[m + 1] = measureStartBeat[m] + len * 4.0;
+  }
+
+  if (hasShortMeasure) {
+    for (let m = 0; m <= maxMeasure; m++) {
+      const len = measureLen[m] !== undefined ? measureLen[m] : 1.0;
+      if (len > 0 && len < 0.5) {
+        rawEvents.push({ measure: m, frac: 0, order: -1, type: "barline", len });
+      }
+    }
   }
 
   for (const ev of rawEvents) {
@@ -385,6 +396,7 @@ function parseBms(buf, precomputedMd5 = null) {
   const bpmChanges = [];
   const stopEvents = [];
   const scrollEvents = [];
+  const barlines = [];
 
   const openLn = {};
   const lastNoteByLane = {};
@@ -462,6 +474,8 @@ function parseBms(buf, precomputedMd5 = null) {
       }
     } else if (ev.type === "mine") {
       mines.push({ time: curTime, lane: ev.lane, bpm: curBpm });
+    } else if (ev.type === "barline") {
+      barlines.push({ time: curTime, len: ev.len, bpm: curBpm });
     }
   }
 
@@ -483,6 +497,7 @@ function parseBms(buf, precomputedMd5 = null) {
     bpmChanges,
     stopEvents,
     scrollEvents,
+    barlines,
   };
 }
 

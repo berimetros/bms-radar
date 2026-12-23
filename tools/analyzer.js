@@ -118,6 +118,14 @@ const CONFIG = {
   gimmickMineBase: 0.5,
   gimmickMineNearKeyCoeff: 0.6,
   gimmickMineWindowSec: 0.3,
+  gimmickBarlineMaxLen: 0.5,
+  gimmickBarlineRefDtSec: 0.25,
+  gimmickBarlineMinDtCapSec: 0.04,
+  gimmickBarlineMaxGapSec: 0.4,
+  gimmickBarlineWindowSec: 0.5,
+  gimmickBarlineMaxFreqFactor: 4.0,
+  gimmickBarlineBpmCapMult: 1.5,
+  gimmickBarlineCoeff: 0.35,
   gimmickBandMultStep: 0.22,
   gimmickRangeLogThreshold: 0.4,
   gimmickRangePower: 1.8,
@@ -268,7 +276,7 @@ const CONFIG = {
 
   // Calibration curves
   scale: {
-    notes: { type: "power", a: 7.9, p: 1.12 },
+    notes: { type: "power", a: 2.64, p: 1.47 },
     peak: { type: "power", a: 1.2186, p: 1.47 },
     chord: { type: "power", a: 53.0, p: 0.49 },
     ln: { type: "ln_density", a: 47.5, b: 0.35, pCore: 0.78, pDens: 0.52, smallGateRef: 2.0 },
@@ -950,6 +958,43 @@ function extractRawFeatures(parsed) {
     gimMine += CONFIG.gimmickMineBase + CONFIG.gimmickMineNearKeyCoeff * localNotes;
   }
 
+  // High-frequency barline gimmick (consecutive short measures < 0.5 with BPM-aware interval < 0.25s while notes are present)
+  let gimBarline = 0;
+  const barlines = parsed.barlines;
+  if (barlines && barlines.length >= 2) {
+    const maxLen = CONFIG.gimmickBarlineMaxLen;
+    const refDt = CONFIG.gimmickBarlineRefDtSec;
+    const minDtCap = CONFIG.gimmickBarlineMinDtCapSec;
+    const maxGap = CONFIG.gimmickBarlineMaxGapSec;
+    const blWin = CONFIG.gimmickBarlineWindowSec;
+    const maxFreq = CONFIG.gimmickBarlineMaxFreqFactor;
+    const bpmCap = Math.max(mainEff, parsed.baseBpm, 60) * CONFIG.gimmickBarlineBpmCapMult;
+    const fastBls = [];
+    for (let i = 0; i < barlines.length; i++) {
+      const bl = barlines[i];
+      if (!bl || bl.len <= 0 || bl.len >= maxLen) continue;
+      const effBpm = Math.min(Math.max(bl.bpm || parsed.baseBpm || 120, 1), bpmCap);
+      const dt = bl.len * (240.0 / effBpm);
+      if (dt < refDt) {
+        fastBls.push({ time: bl.time, dt });
+      }
+    }
+    for (let i = 0; i < fastBls.length; i++) {
+      const bl = fastBls[i];
+      // Require at least one adjacent fast barline within maxGap (ignore isolated beat-alignment measures)
+      const prevClose = i > 0 && bl.time - fastBls[i - 1].time <= maxGap && bl.time - fastBls[i - 1].time > 0.002;
+      const nextClose = i + 1 < fastBls.length && fastBls[i + 1].time - bl.time <= maxGap && fastBls[i + 1].time - bl.time > 0.002;
+      if (!prevClose && !nextClose) continue;
+      const localNotes = countInRangeTimes(notesTimes, bl.time - blWin, bl.time + blWin);
+      if (localNotes === 0) continue;
+      const localDens = localNotes / (blWin * 2.0);
+      const freqFactor = Math.min(maxFreq, refDt / Math.max(bl.dt, minDtCap) - 1.0);
+      if (freqFactor > 0) {
+        gimBarline += bl.dt * freqFactor * localDens * CONFIG.gimmickBarlineCoeff;
+      }
+    }
+  }
+
   const bandMult = 1.0 + CONFIG.gimmickBandMultStep * Math.max(0, activeBands - 2);
   const bpmRangeLog = maxLogRel - minLogRel;
   const rangeBonus =
@@ -958,7 +1003,7 @@ function extractRawFeatures(parsed) {
         CONFIG.gimmickRangeCoeff
       : 0;
   const rawGimmick =
-    ((gimDev + gimChg + rangeBonus) * bandMult + gimStop + gimMine) / dur;
+    ((gimDev + gimChg + rangeBonus) * bandMult + gimStop + gimMine + gimBarline) / dur;
 
   // 7. JACK (縦連): pure sustained same-lane runs (>= 3 hits) with exponential speed pain
   let rawJack = 0;
