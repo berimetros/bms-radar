@@ -1,5 +1,7 @@
 ﻿param(
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [switch]$Setup,
+    [switch]$SkipSetup
 )
 
 Set-StrictMode -Version Latest
@@ -13,6 +15,13 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CliPath = Join-Path $ScriptDir "cli.js"
 $ConfigPath = Join-Path $ScriptDir "gui-config.json"
 $BmzAppDataDir = Join-Path $env:APPDATA "BMZ Player"
+
+$WizardScriptPath = Join-Path $ScriptDir "setup-wizard.ps1"
+$script:WizardLoaded = $false
+if (Test-Path -LiteralPath $WizardScriptPath -PathType Leaf) {
+    . $WizardScriptPath
+    $script:WizardLoaded = $true
+}
 
 function Test-BmzDataDir {
     param([string]$DirPath)
@@ -210,22 +219,61 @@ function Find-LatestScoreDb {
     if ([string]::IsNullOrWhiteSpace($SearchRoot) -or -not (Test-Path -LiteralPath $SearchRoot -PathType Container)) {
         return ""
     }
-    $best = ""
-    $bestTime = [DateTime]::MinValue
+    $cands = New-Object System.Collections.Generic.List[object]
     try {
         $dirs = Get-ChildItem -LiteralPath $SearchRoot -Directory -ErrorAction SilentlyContinue
         foreach ($d in $dirs) {
             $cand = Join-Path $d.FullName "score.db"
             if (Test-Path -LiteralPath $cand -PathType Leaf) {
-                $t = (Get-Item -LiteralPath $cand).LastWriteTimeUtc
-                if ($t -gt $bestTime) {
-                    $bestTime = $t
-                    $best = $cand
-                }
+                $fi = Get-Item -LiteralPath $cand
+                $cands.Add([PSCustomObject]@{
+                    Name = $d.Name
+                    Path = $cand
+                    Length = [int64]$fi.Length
+                    LastWriteUtc = $fi.LastWriteTimeUtc
+                    IsDefault = ($d.Name -ieq "default")
+                })
             }
         }
     } catch {}
-    return $best
+    if ($cands.Count -eq 0) { return "" }
+    if ($cands.Count -eq 1) { return [string]$cands[0].Path }
+
+    $maxLen = [int64]0
+    foreach ($c in $cands) {
+        if ($c.Length -gt $maxLen) { $maxLen = $c.Length }
+    }
+    $filtered = New-Object System.Collections.Generic.List[object]
+    # Skip nearly-empty initial DBs (< 320 KB) when at least one populated DB (>= 512 KB) exists
+    if ($maxLen -ge 524288) {
+        foreach ($c in $cands) {
+            if ($c.Length -ge 327680) { $filtered.Add($c) }
+        }
+    }
+    if ($filtered.Count -eq 0) {
+        foreach ($c in $cands) { $filtered.Add($c) }
+    }
+
+    # Prefer non-default profiles of comparable size (>= 25% of max), then largest size, then newest mtime
+    $nonDefaultMajor = New-Object System.Collections.Generic.List[object]
+    foreach ($c in $filtered) {
+        if (-not $c.IsDefault -and $c.Length -ge ($maxLen * 0.25)) {
+            $nonDefaultMajor.Add($c)
+        }
+    }
+    if ($nonDefaultMajor.Count -gt 0) {
+        $pool = $nonDefaultMajor
+    } else {
+        $pool = $filtered
+    }
+    $best = $pool[0]
+    for ($i = 1; $i -lt $pool.Count; $i++) {
+        $cur = $pool[$i]
+        if ($cur.Length -gt $best.Length -or ($cur.Length -eq $best.Length -and $cur.LastWriteUtc -gt $best.LastWriteUtc)) {
+            $best = $cur
+        }
+    }
+    return [string]$best.Path
 }
 
 function Get-BeatorajaSongRoots {
@@ -364,13 +412,15 @@ function Get-BmzSongRoots {
 }
 
 function Find-NodeExe {
+    if ($script:WizardLoaded -and (Get-Command "Find-NodeExeSafe" -ErrorAction SilentlyContinue)) {
+        return (Find-NodeExeSafe)
+    }
     $cmd = Get-Command "node" -ErrorAction SilentlyContinue
     if ($cmd -and (Test-Path -LiteralPath $cmd.Source)) {
         return $cmd.Source
     }
-    $fallback = "C:\Program Files\nodejs\node.exe"
-    if (Test-Path -LiteralPath $fallback) {
-        return $fallback
+    foreach ($fb in @("C:\Program Files\nodejs\node.exe", (Join-Path $env:LOCALAPPDATA "Programs\nodejs\node.exe"))) {
+        if (Test-Path -LiteralPath $fb) { return $fb }
     }
     return $null
 }
@@ -386,6 +436,7 @@ function Load-GuiConfig {
         mergeMode = $true
         useBmzDb = $true
         estSource = "walkure"
+        setupCompleted = $false
     }
     if (Test-Path -LiteralPath $ConfigPath -PathType Leaf) {
         try {
@@ -430,6 +481,9 @@ function Load-GuiConfig {
                 if ($es -eq "both" -or $es -eq "bmsir") { $es = "all" }
                 if ($es -in @("all", "komasan", "walkure", "keiz", "none")) { $cfg.estSource = $es }
             }
+            if ($obj.PSObject.Properties.Match("setupCompleted").Count -gt 0 -and $null -ne $obj.setupCompleted) {
+                $cfg.setupCompleted = [bool]$obj.setupCompleted
+            }
             if ($obj.folders) {
                 $list = @()
                 foreach ($f in $obj.folders) {
@@ -455,7 +509,8 @@ function Save-GuiConfig {
         [string]$CsvPath,
         [bool]$MergeMode,
         [bool]$UseBmzDb = $true,
-        [string]$EstSource = "walkure"
+        [string]$EstSource = "walkure",
+        [bool]$SetupCompleted = $false
     )
     try {
         $obj = [ordered]@{
@@ -468,6 +523,7 @@ function Save-GuiConfig {
             mergeMode = $MergeMode
             useBmzDb = $UseBmzDb
             estSource = $EstSource
+            setupCompleted = $SetupCompleted
         }
         $json = $obj | ConvertTo-Json -Depth 3
         [System.IO.File]::WriteAllText($ConfigPath, $json, [System.Text.UTF8Encoding]::new($false))
@@ -479,27 +535,27 @@ function Save-GuiConfig {
 # --- Build Form ---
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "bms-radar"
-$form.ClientSize = New-Object System.Drawing.Size(694, 738)
-$form.MinimumSize = New-Object System.Drawing.Size(656, 700)
+$form.ClientSize = New-Object System.Drawing.Size(694, 804)
+$form.MinimumSize = New-Object System.Drawing.Size(656, 760)
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
 $form.Font = New-Object System.Drawing.Font("Meiryo UI", 9)
 
 $tabControl = New-Object System.Windows.Forms.TabControl
 $tabControl.Location = New-Object System.Drawing.Point(6, 6)
-$tabControl.Size = New-Object System.Drawing.Size(682, 726)
+$tabControl.Size = New-Object System.Drawing.Size(682, 792)
 $tabControl.Anchor = "Top,Bottom,Left,Right"
 $form.Controls.Add($tabControl)
 
 $tabMain = New-Object System.Windows.Forms.TabPage
 $tabMain.Text = "レーダー更新"
-$tabMain.Size = New-Object System.Drawing.Size(674, 698)
+$tabMain.Size = New-Object System.Drawing.Size(674, 764)
 $tabMain.UseVisualStyleBackColor = $true
 $tabMain.SuspendLayout()
 [void]$tabControl.TabPages.Add($tabMain)
 
 $tabSettings = New-Object System.Windows.Forms.TabPage
 $tabSettings.Text = "設定（本体・DB）"
-$tabSettings.Size = New-Object System.Drawing.Size(674, 698)
+$tabSettings.Size = New-Object System.Drawing.Size(674, 764)
 $tabSettings.UseVisualStyleBackColor = $true
 $tabSettings.SuspendLayout()
 [void]$tabControl.TabPages.Add($tabSettings)
@@ -534,7 +590,7 @@ $grpEngine.Controls.Add($rdoEngineBeatoraja)
 $lblSkinDir = New-Object System.Windows.Forms.Label
 $lblSkinDir.Text = "スキンフォルダ:"
 $lblSkinDir.Location = New-Object System.Drawing.Point(12, 54)
-$lblSkinDir.Size = New-Object System.Drawing.Size(86, 20)
+$lblSkinDir.Size = New-Object System.Drawing.Size(88, 20)
 $grpEngine.Controls.Add($lblSkinDir)
 
 $txtSkinDir = New-Object System.Windows.Forms.TextBox
@@ -603,18 +659,73 @@ $lblSettingsHint.Location = New-Object System.Drawing.Point(10, 210)
 $lblSettingsHint.Size = New-Object System.Drawing.Size(652, 20)
 $tabSettings.Controls.Add($lblSettingsHint)
 
+$grpSetupTools = New-Object System.Windows.Forms.GroupBox
+$grpSetupTools.Text = "2. 初期セットアップ・環境チェック"
+$grpSetupTools.Location = New-Object System.Drawing.Point(10, 244)
+$grpSetupTools.Size = New-Object System.Drawing.Size(652, 92)
+$grpSetupTools.Anchor = "Top,Left,Right"
+$tabSettings.Controls.Add($grpSetupTools)
+
+$lblSettingsNode = New-Object System.Windows.Forms.Label
+$lblSettingsNode.Text = "Node.js: 確認中..."
+$lblSettingsNode.Location = New-Object System.Drawing.Point(12, 24)
+$lblSettingsNode.Size = New-Object System.Drawing.Size(628, 22)
+$lblSettingsNode.Anchor = "Top,Left,Right"
+$grpSetupTools.Controls.Add($lblSettingsNode)
+
+$btnOpenWizardFromSettings = New-Object System.Windows.Forms.Button
+$btnOpenWizardFromSettings.Text = "導入ウィザードを開く"
+$btnOpenWizardFromSettings.Location = New-Object System.Drawing.Point(12, 52)
+$btnOpenWizardFromSettings.Size = New-Object System.Drawing.Size(230, 28)
+$grpSetupTools.Controls.Add($btnOpenWizardFromSettings)
+
+$btnReinstallSkin = New-Object System.Windows.Forms.Button
+$btnReinstallSkin.Text = "スキンパーツを再配置"
+$btnReinstallSkin.Location = New-Object System.Drawing.Point(252, 52)
+$btnReinstallSkin.Size = New-Object System.Drawing.Size(180, 28)
+$grpSetupTools.Controls.Add($btnReinstallSkin)
+
 # === Tab 1: Main Radar Update ===
+# 0. Quick Action Bar
+$grpQuick = New-Object System.Windows.Forms.GroupBox
+$grpQuick.Text = "クイック操作（普段使い）"
+$grpQuick.Location = New-Object System.Drawing.Point(10, 6)
+$grpQuick.Size = New-Object System.Drawing.Size(652, 60)
+$grpQuick.Anchor = "Top,Left,Right"
+$tabMain.Controls.Add($grpQuick)
+
+$btnQuickUpdate = New-Object System.Windows.Forms.Button
+$btnQuickUpdate.Text = "レーダーを更新する（差分更新）"
+$btnQuickUpdate.Location = New-Object System.Drawing.Point(12, 19)
+$btnQuickUpdate.Size = New-Object System.Drawing.Size(248, 33)
+$btnQuickUpdate.Font = New-Object System.Drawing.Font("Meiryo UI", 9.5, [System.Drawing.FontStyle]::Bold)
+$btnQuickUpdate.BackColor = [System.Drawing.Color]::FromArgb(220, 238, 255)
+$grpQuick.Controls.Add($btnQuickUpdate)
+
+$btnQuickAnalytics = New-Object System.Windows.Forms.Button
+$btnQuickAnalytics.Text = "プレイ解析レポートを開く"
+$btnQuickAnalytics.Location = New-Object System.Drawing.Point(268, 19)
+$btnQuickAnalytics.Size = New-Object System.Drawing.Size(194, 33)
+$btnQuickAnalytics.Font = New-Object System.Drawing.Font("Meiryo UI", 9, [System.Drawing.FontStyle]::Bold)
+$grpQuick.Controls.Add($btnQuickAnalytics)
+
+$btnQuickWizard = New-Object System.Windows.Forms.Button
+$btnQuickWizard.Text = "導入ウィザード"
+$btnQuickWizard.Location = New-Object System.Drawing.Point(470, 19)
+$btnQuickWizard.Size = New-Object System.Drawing.Size(146, 33)
+$grpQuick.Controls.Add($btnQuickWizard)
+
 # 1. Target Folders Group
 $grpFolders = New-Object System.Windows.Forms.GroupBox
 $grpFolders.Text = "1. 解析対象フォルダ（複数指定・エクスプローラーからのドラッグ＆ドロップ可）"
-$grpFolders.Location = New-Object System.Drawing.Point(10, 8)
+$grpFolders.Location = New-Object System.Drawing.Point(10, 74)
 $grpFolders.Size = New-Object System.Drawing.Size(652, 152)
 $grpFolders.Anchor = "Top,Left,Right"
 $tabMain.Controls.Add($grpFolders)
 
 $lstFolders = New-Object System.Windows.Forms.ListBox
 $lstFolders.Location = New-Object System.Drawing.Point(12, 20)
-$lstFolders.Size = New-Object System.Drawing.Size(492, 120)
+$lstFolders.Size = New-Object System.Drawing.Size(470, 120)
 $lstFolders.Anchor = "Top,Bottom,Left,Right"
 $lstFolders.HorizontalScrollbar = $true
 $lstFolders.SelectionMode = [System.Windows.Forms.SelectionMode]::MultiExtended
@@ -623,36 +734,36 @@ $grpFolders.Controls.Add($lstFolders)
 
 $btnAddFolder = New-Object System.Windows.Forms.Button
 $btnAddFolder.Text = "フォルダ追加..."
-$btnAddFolder.Location = New-Object System.Drawing.Point(514, 20)
-$btnAddFolder.Size = New-Object System.Drawing.Size(130, 27)
+$btnAddFolder.Location = New-Object System.Drawing.Point(492, 20)
+$btnAddFolder.Size = New-Object System.Drawing.Size(152, 27)
 $btnAddFolder.Anchor = "Top,Right"
 $grpFolders.Controls.Add($btnAddFolder)
 
 $btnRemoveFolder = New-Object System.Windows.Forms.Button
 $btnRemoveFolder.Text = "選択削除"
-$btnRemoveFolder.Location = New-Object System.Drawing.Point(514, 51)
-$btnRemoveFolder.Size = New-Object System.Drawing.Size(130, 27)
+$btnRemoveFolder.Location = New-Object System.Drawing.Point(492, 51)
+$btnRemoveFolder.Size = New-Object System.Drawing.Size(152, 27)
 $btnRemoveFolder.Anchor = "Top,Right"
 $grpFolders.Controls.Add($btnRemoveFolder)
 
 $btnClearFolders = New-Object System.Windows.Forms.Button
 $btnClearFolders.Text = "全クリア"
-$btnClearFolders.Location = New-Object System.Drawing.Point(514, 82)
-$btnClearFolders.Size = New-Object System.Drawing.Size(130, 27)
+$btnClearFolders.Location = New-Object System.Drawing.Point(492, 82)
+$btnClearFolders.Size = New-Object System.Drawing.Size(152, 27)
 $btnClearFolders.Anchor = "Top,Right"
 $grpFolders.Controls.Add($btnClearFolders)
 
 $btnLoadBmz = New-Object System.Windows.Forms.Button
 $btnLoadBmz.Text = "BMZ設定から読込"
-$btnLoadBmz.Location = New-Object System.Drawing.Point(514, 113)
-$btnLoadBmz.Size = New-Object System.Drawing.Size(130, 27)
+$btnLoadBmz.Location = New-Object System.Drawing.Point(492, 113)
+$btnLoadBmz.Size = New-Object System.Drawing.Size(152, 27)
 $btnLoadBmz.Anchor = "Top,Right"
 $grpFolders.Controls.Add($btnLoadBmz)
 
 # 2. Output CSV Group
 $grpCsv = New-Object System.Windows.Forms.GroupBox
 $grpCsv.Text = "2. 出力・更新するレーダー CSV ファイル（radar.csv）"
-$grpCsv.Location = New-Object System.Drawing.Point(10, 166)
+$grpCsv.Location = New-Object System.Drawing.Point(10, 232)
 $grpCsv.Size = New-Object System.Drawing.Size(652, 56)
 $grpCsv.Anchor = "Top,Left,Right"
 $tabMain.Controls.Add($grpCsv)
@@ -673,7 +784,7 @@ $grpCsv.Controls.Add($btnBrowseCsv)
 # 3. Radar Estimation Group
 $grpMode = New-Object System.Windows.Forms.GroupBox
 $grpMode.Text = "3. レーダー推定（更新モード・走査方式・実行）"
-$grpMode.Location = New-Object System.Drawing.Point(10, 228)
+$grpMode.Location = New-Object System.Drawing.Point(10, 294)
 $grpMode.Size = New-Object System.Drawing.Size(652, 136)
 $grpMode.Anchor = "Top,Left,Right"
 $tabMain.Controls.Add($grpMode)
@@ -709,21 +820,21 @@ $grpMode.Controls.Add($btnStart)
 $btnStartSelected = New-Object System.Windows.Forms.Button
 $btnStartSelected.Text = "選択フォルダのみ更新"
 $btnStartSelected.Location = New-Object System.Drawing.Point(172, 96)
-$btnStartSelected.Size = New-Object System.Drawing.Size(200, 32)
+$btnStartSelected.Size = New-Object System.Drawing.Size(232, 32)
 $btnStartSelected.Font = New-Object System.Drawing.Font("Meiryo UI", 9.5, [System.Drawing.FontStyle]::Bold)
 $grpMode.Controls.Add($btnStartSelected)
 
 $btnCancel = New-Object System.Windows.Forms.Button
 $btnCancel.Text = "中止"
-$btnCancel.Location = New-Object System.Drawing.Point(380, 96)
-$btnCancel.Size = New-Object System.Drawing.Size(84, 32)
+$btnCancel.Location = New-Object System.Drawing.Point(412, 96)
+$btnCancel.Size = New-Object System.Drawing.Size(90, 32)
 $btnCancel.Enabled = $false
 $grpMode.Controls.Add($btnCancel)
 
 # 4. Difficulty Estimation Group
 $grpEst = New-Object System.Windows.Forms.GroupBox
 $grpEst.Text = "4. 難易度推定（推定ソース選択・推定値のみ個別反映）"
-$grpEst.Location = New-Object System.Drawing.Point(10, 372)
+$grpEst.Location = New-Object System.Drawing.Point(10, 438)
 $grpEst.Size = New-Object System.Drawing.Size(652, 84)
 $grpEst.Anchor = "Top,Left,Right"
 $tabMain.Controls.Add($grpEst)
@@ -755,23 +866,23 @@ $btnApplyEstOnly.Anchor = "Top,Right"
 $grpEst.Controls.Add($btnApplyEstOnly)
 
 $lblEstNote = New-Object System.Windows.Forms.Label
-$lblEstNote.Text = "※ レーダー更新時にも選択ソースを同時出力します。「推定値のみ反映」は radar.csv を再解析せず est_*.csv/.lua のみ更新します。"
+$lblEstNote.Text = "※ レーダー更新時にも同時出力。「推定値のみ反映」は radar.csv を再解析せず est_*.csv/.lua のみ更新します。"
 $lblEstNote.ForeColor = [System.Drawing.Color]::DimGray
 $lblEstNote.Location = New-Object System.Drawing.Point(14, 54)
-$lblEstNote.Size = New-Object System.Drawing.Size(624, 22)
+$lblEstNote.Size = New-Object System.Drawing.Size(624, 24)
 $lblEstNote.Anchor = "Top,Left,Right"
 $grpEst.Controls.Add($lblEstNote)
 
 # 5. Progress / Log Area
 $lblStatus = New-Object System.Windows.Forms.Label
 $lblStatus.Text = "待機中"
-$lblStatus.Location = New-Object System.Drawing.Point(10, 464)
+$lblStatus.Location = New-Object System.Drawing.Point(10, 530)
 $lblStatus.Size = New-Object System.Drawing.Size(652, 20)
 $lblStatus.Anchor = "Top,Left,Right"
 $tabMain.Controls.Add($lblStatus)
 
 $prgBar = New-Object System.Windows.Forms.ProgressBar
-$prgBar.Location = New-Object System.Drawing.Point(10, 488)
+$prgBar.Location = New-Object System.Drawing.Point(10, 554)
 $prgBar.Size = New-Object System.Drawing.Size(652, 20)
 $prgBar.Minimum = 0
 $prgBar.Maximum = 1000
@@ -779,7 +890,7 @@ $prgBar.Anchor = "Top,Left,Right"
 $tabMain.Controls.Add($prgBar)
 
 $txtLog = New-Object System.Windows.Forms.TextBox
-$txtLog.Location = New-Object System.Drawing.Point(10, 516)
+$txtLog.Location = New-Object System.Drawing.Point(10, 582)
 $txtLog.Size = New-Object System.Drawing.Size(652, 174)
 $txtLog.Multiline = $true
 $txtLog.ReadOnly = $true
@@ -844,6 +955,11 @@ $setRunningState = {
     $btnBrowseScoreDb.Enabled = -not $Running
     $btnStart.Enabled = -not $Running
     $btnStartSelected.Enabled = -not $Running
+    $btnQuickUpdate.Enabled = -not $Running
+    $btnQuickAnalytics.Enabled = -not $Running
+    $btnQuickWizard.Enabled = -not $Running
+    $btnOpenWizardFromSettings.Enabled = -not $Running
+    $btnReinstallSkin.Enabled = -not $Running
     $btnCancel.Enabled = $Running
     $lstFolders.Enabled = -not $Running
     $btnAddFolder.Enabled = -not $Running
@@ -948,12 +1064,25 @@ $txtScoreDbPath.Text = $initCfg.scoreDbPath
 $txtCsvPath.Text = $initCfg.csvPath
 & $syncSkinDerivedPaths $false
 
+$script:SetupCompleted = [bool]$initCfg.setupCompleted
 $saveAllSettings = {
     $folders = @()
     foreach ($item in $lstFolders.Items) { $folders += [string]$item }
     $curSkinDir = Normalize-FolderPath ($txtSkinDir.Text.Trim())
-    Save-GuiConfig -Engine (& $getSelectedEngine) -SkinDir $curSkinDir -SongDbPath $txtSongDbPath.Text.Trim() -ScoreDbPath $txtScoreDbPath.Text.Trim() -Folders $folders -CsvPath $txtCsvPath.Text.Trim() -MergeMode $rdoMerge.Checked -UseBmzDb $chkUseBmzDb.Checked -EstSource (& $getEstSourceCode)
+    Save-GuiConfig -Engine (& $getSelectedEngine) -SkinDir $curSkinDir -SongDbPath $txtSongDbPath.Text.Trim() -ScoreDbPath $txtScoreDbPath.Text.Trim() -Folders $folders -CsvPath $txtCsvPath.Text.Trim() -MergeMode $rdoMerge.Checked -UseBmzDb $chkUseBmzDb.Checked -EstSource (& $getEstSourceCode) -SetupCompleted $script:SetupCompleted
 }
+
+$updateSettingsNodeLabel = {
+    if ($script:WizardLoaded -and (Get-Command "Get-NodeStatus" -ErrorAction SilentlyContinue)) {
+        $ns = Get-NodeStatus
+        $lblSettingsNode.Text = "Node.js: $($ns.Message)"
+        $lblSettingsNode.ForeColor = if ($ns.Ok) { [System.Drawing.Color]::FromArgb(18, 125, 58) } else { [System.Drawing.Color]::FromArgb(185, 38, 38) }
+    } else {
+        $ne = Find-NodeExe
+        $lblSettingsNode.Text = if ($ne) { "Node.js: $ne" } else { "Node.js: 未検出" }
+    }
+}
+& $updateSettingsNodeLabel
 if ($initCfg.mergeMode) {
     $rdoMerge.Checked = $true
 } else {
@@ -1649,6 +1778,98 @@ $form.Add_FormClosing({
     & $cleanupTempFiles
 })
 
+$applyWizardResult = {
+    param($WzRes)
+    if (-not $WzRes -or -not $WzRes.Applied) { return }
+    if ($WzRes.engine -eq "beatoraja") {
+        $rdoEngineBeatoraja.Checked = $true
+    } else {
+        $rdoEngineBmz.Checked = $true
+    }
+    $txtSkinDir.Text = [string]$WzRes.skinDir
+    $txtSongDbPath.Text = [string]$WzRes.songDbPath
+    $txtScoreDbPath.Text = [string]$WzRes.scoreDbPath
+    if (-not [string]::IsNullOrWhiteSpace([string]$WzRes.csvPath)) {
+        $txtCsvPath.Text = [string]$WzRes.csvPath
+    }
+    if ($WzRes.folders -and @($WzRes.folders).Count -gt 0) {
+        [void](& $addFolders ([string[]]@($WzRes.folders)))
+    }
+    if ($WzRes.setupCompleted) {
+        $script:SetupCompleted = $true
+    }
+    & $syncEngineLabels
+    & $syncSkinDerivedPaths $false
+    & $updateSettingsNodeLabel
+    & $saveAllSettings
+}
+
+$openSetupWizard = {
+    if (-not $script:WizardLoaded) {
+        [System.Windows.Forms.MessageBox]::Show("setup-wizard.ps1 が見つかりませんでした。", "情報", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+        return
+    }
+    $curFolders = @()
+    foreach ($item in $lstFolders.Items) { $curFolders += [string]$item }
+    $curCfg = @{
+        engine = (& $getSelectedEngine)
+        skinDir = $txtSkinDir.Text.Trim()
+        songDbPath = $txtSongDbPath.Text.Trim()
+        scoreDbPath = $txtScoreDbPath.Text.Trim()
+        csvPath = $txtCsvPath.Text.Trim()
+        folders = $curFolders
+        estSource = (& $getEstSourceCode)
+        setupCompleted = $script:SetupCompleted
+    }
+    $wzRes = Show-SetupWizard -InitialConfig $curCfg
+    & $applyWizardResult $wzRes
+}
+
+$btnQuickWizard.Add_Click({ & $openSetupWizard })
+$btnOpenWizardFromSettings.Add_Click({ & $openSetupWizard })
+
+$btnReinstallSkin.Add_Click({
+    if (-not $script:WizardLoaded) { return }
+    $eng = & $getSelectedEngine
+    $bmzData = if ($eng -eq "bmz") {
+        Resolve-BmzDataDir -SongDbPath $txtSongDbPath.Text.Trim() -SkinDir $txtSkinDir.Text.Trim() -ScoreDbPath $txtScoreDbPath.Text.Trim()
+    } else { "" }
+    $res = Install-RadarSkinAddon -Engine $eng -SkinDir $txtSkinDir.Text.Trim() -BmzDataDir $bmzData
+    $icon = if ($res.Ok) { [System.Windows.Forms.MessageBoxIcon]::Information } else { [System.Windows.Forms.MessageBoxIcon]::Warning }
+    [System.Windows.Forms.MessageBox]::Show($res.Message, "スキン導入", [System.Windows.Forms.MessageBoxButtons]::OK, $icon) | Out-Null
+    & $appendLog $res.Message
+})
+
+$btnQuickAnalytics.Add_Click({
+    & $saveAllSettings
+    $runPs = Join-Path $ScriptDir "play-report-run.ps1"
+    if (-not (Test-Path -LiteralPath $runPs -PathType Leaf)) {
+        [System.Windows.Forms.MessageBox]::Show("play-report-run.ps1 が見つかりません:`n$runPs", "エラー", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
+        return
+    }
+    & $appendLog "プレイ解析レポート (bms-radar Analytics) を生成しています..."
+    Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", (Format-ProcessArg $runPs)) -WindowStyle Hidden | Out-Null
+})
+
+$btnQuickUpdate.Add_Click({
+    $rdoMerge.Checked = $true
+    if ($lstFolders.Items.Count -eq 0) {
+        $eng = & $getSelectedEngine
+        $roots = if ($eng -eq "beatoraja") {
+            $bRoot = if ($txtSongDbPath.Text.Trim() -ne "") { Split-Path -Parent $txtSongDbPath.Text.Trim() } else { $DetectedBeatorajaRoot }
+            @(Get-BeatorajaSongRoots $bRoot)
+        } else {
+            $bmzCfg = Join-Path (Resolve-BmzDataDir -SongDbPath $txtSongDbPath.Text.Trim() -SkinDir $txtSkinDir.Text.Trim() -ScoreDbPath $txtScoreDbPath.Text.Trim()) "config.toml"
+            @(Get-BmzSongRoots $bmzCfg)
+        }
+        if ($roots.Count -gt 0) {
+            [void](& $addFolders ([string[]]$roots))
+            & $appendLog "曲フォルダを自動で $($roots.Count) 件読み込みました。"
+        }
+    }
+    & $startUpdate $false
+})
+
 if ($SelfTest) {
     $eng = & $getSelectedEngine
     $bmzCfgInfo = ""
@@ -1660,13 +1881,31 @@ if ($SelfTest) {
         Get-BmzSongRoots $bmzCfgInfo
     }
     $nodeFound = Find-NodeExe
+    $nodeOk = if ($script:WizardLoaded) { (Get-NodeStatus).Ok } else { [bool]$nodeFound }
     $curSongDb = $txtSongDbPath.Text.Trim()
     $dbExists = ($curSongDb -ne "") -and (Test-Path -LiteralPath $curSongDb -PathType Leaf)
     $curScoreDb = $txtScoreDbPath.Text.Trim()
     $scoreExists = ($curScoreDb -ne "") -and (Test-Path -LiteralPath $curScoreDb -PathType Leaf)
-    Write-Output ("SELFTEST_OK: Engine={0}, SkinDir={1}, BmzConfig={2}, Controls={3}, Roots={4}, Node={5}, SongDbExists={6}, ScoreDbExists={7}, EstSource={8}" -f $eng, $txtSkinDir.Text.Trim(), $bmzCfgInfo, $form.Controls.Count, $roots.Count, $nodeFound, $dbExists, $scoreExists, (& $getEstSourceCode))
+    Write-Output ("SELFTEST_OK: Engine={0}, SkinDir={1}, BmzConfig={2}, Controls={3}, Roots={4}, Node={5}, NodeOk={6}, WizardLoaded={7}, SongDbExists={8}, ScoreDbExists={9}, EstSource={10}" -f $eng, $txtSkinDir.Text.Trim(), $bmzCfgInfo, $form.Controls.Count, $roots.Count, $nodeFound, $nodeOk, $script:WizardLoaded, $dbExists, $scoreExists, (& $getEstSourceCode))
     $form.Dispose()
     exit 0
+}
+
+# Auto-open Setup Wizard on first launch or when Node.js is missing/outdated
+if ($script:WizardLoaded) {
+    $nsInit = Get-NodeStatus
+    $cfgExists = Test-Path -LiteralPath $ConfigPath -PathType Leaf
+    $skinStInit = Get-RadarSkinInstallStatus -SkinDir $txtSkinDir.Text.Trim()
+    $csvMissing = [string]::IsNullOrWhiteSpace($txtCsvPath.Text.Trim()) -or -not (Test-Path -LiteralPath $txtCsvPath.Text.Trim() -PathType Leaf)
+    $shouldAutoWizard = $Setup -or (
+        (-not $SkipSetup) -and (
+            (-not $nsInit.Ok) -or
+            ((-not $cfgExists) -and (-not $script:SetupCompleted) -and (($skinStInit -ne "Installed") -or $csvMissing))
+        )
+    )
+    if ($shouldAutoWizard) {
+        & $openSetupWizard
+    }
 }
 
 [void]$form.ShowDialog()

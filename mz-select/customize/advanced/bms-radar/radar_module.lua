@@ -924,6 +924,16 @@ local function load_chart(parts_position, use_bar)
 			end
 		end
 
+		-- beatoraja (LuaJ) scales SkinTextFont directly to dst.h, making text appear ~25-30% larger than BMZ Player
+		local function adj_text_h(h)
+			return is_luaj and math.floor(h * 0.78 + 0.5) or h
+		end
+
+		local TEXT_OUTLINE_OFFSETS = use_lite and {} or {
+			{dx = 0, dy = -1, a = 255}, {dx = 0, dy = 1, a = 255},
+			{dx = -1, dy = 0, a = 255}, {dx = 1, dy = 0, a = 255},
+		}
+
 		if use_bar then
 			parts.customTimers = {
 				{id = TIMER_RADAR, timer = update_radar_selection},
@@ -942,13 +952,48 @@ local function load_chart(parts_position, use_bar)
 				{id = "default_chart_radar_bg", op = {2}, dst = {{x = parts_position.x, y = parts_position.y, w = 417, h = 224}}},
 			}
 
+			-- Top chart stats strip: T/N / AVE / PEAK / END (mirrors radar bottom-left readouts)
+			local bar_stat_y = parts_position.y + (is_luaj and 203 or 201)
+			local bar_stat_h = adj_text_h(16)
+			local BAR_TOP_SPECS = {
+				{id = "default_chart_bar_tn_val",   x = 14,  w = 104, r = 215, g = 240, b = 255, get = function() return current.tn_str end},
+				{id = "default_chart_bar_ave_val",  x = 132, w = 84,  r = 205, g = 230, b = 250, get = function() return current.ave_str end},
+				{id = "default_chart_bar_peak_val", x = 224, w = 96,  r = 255, g = 195, b = 195, get = function() return current.peak_str end},
+				{id = "default_chart_bar_end_val",  x = 328, w = 84,  r = 255, g = 235, b = 175, get = function() return current.end_str end},
+			}
+			for _, sp in ipairs(BAR_TOP_SPECS) do
+				table.insert(parts.text, {
+					id = sp.id,
+					font = "font-default-commonparts-mgenplus-1c-bold",
+					size = 13,
+					align = 0,
+					value = sp.get,
+				})
+				local top_draw = function() return sp.get() ~= "" end
+				for _, off in ipairs(TEXT_OUTLINE_OFFSETS) do
+					table.insert(parts.destination, {
+						id = sp.id,
+						op = {2},
+						draw = top_draw,
+						dst = {{x = parts_position.x + sp.x + off.dx, y = bar_stat_y + off.dy, w = sp.w, h = bar_stat_h, r = 0, g = 0, b = 0, a = off.a}},
+					})
+				end
+				table.insert(parts.destination, {
+					id = sp.id,
+					op = {2},
+					draw = top_draw,
+					dst = {{x = parts_position.x + sp.x, y = bar_stat_y, w = sp.w, h = bar_stat_h, r = sp.r, g = sp.g, b = sp.b}},
+				})
+			end
+
 			local BAR_AXIS_MAP = {1, 2, 9, 8, 5, 6, 4, 7, 10, 3}
+			local bar_val_h = adj_text_h(13)
 			for row_i, idx_ax in ipairs(BAR_AXIS_MAP) do
 				local ax = RADAR_AXES[idx_ax]
 				local key = ax.key
 				local bar_id = "default_chart_radar_bar_" .. key
 				local val_id = "default_chart_radar_val_" .. key
-				local row_y = parts_position.y + (182 - (row_i - 1) * 19)
+				local row_y = parts_position.y + (162 - (row_i - 1) * 17)
 
 				table.insert(parts.graph, {
 					id = bar_id,
@@ -967,7 +1012,7 @@ local function load_chart(parts_position, use_bar)
 				table.insert(parts.text, {
 					id = val_id,
 					font = "font-default-commonparts-mgenplus-1c-bold",
-					size = 13,
+					size = 12,
 					align = 2,
 					value = function()
 						return current.val_str[idx_ax]
@@ -977,12 +1022,12 @@ local function load_chart(parts_position, use_bar)
 				table.insert(parts.destination, {
 					id = bar_id,
 					op = {2},
-					dst = {{x = parts_position.x + 97, y = row_y, w = 270, h = 11, r = ax.r, g = ax.g, b = ax.b}},
+					dst = {{x = parts_position.x + 97, y = row_y, w = 270, h = 10, r = ax.r, g = ax.g, b = ax.b}},
 				})
 				table.insert(parts.destination, {
 					id = val_id,
 					op = {2},
-					dst = {{x = parts_position.x + 412, y = row_y - 1, w = 44, h = 14}},
+					dst = {{x = parts_position.x + 412, y = row_y - 1, w = 44, h = bar_val_h}},
 				})
 			end
 		else
@@ -1540,11 +1585,6 @@ local function load_chart(parts_position, use_bar)
 
 			-- Score numbers in foreground:
 			-- In lightweight/wireframe mode, use ultra-fast bitmap SkinNumber (parts.value) instead of TrueType SkinText!
-			local OCT_TEXT_OUTLINE_OFFSETS = use_lite and {} or {
-				{dx = 0, dy = -1, a = 255}, {dx = 0, dy = 1, a = 255},
-				{dx = -1, dy = 0, a = 255}, {dx = 1, dy = 0, a = 255},
-			}
-
 			for v_idx = 1, 10 do
 				local ax_i = OCT_AXIS_MAP[v_idx]
 				local slot = OCT_VAL_SLOTS[v_idx]
@@ -1586,7 +1626,7 @@ local function load_chart(parts_position, use_bar)
 						end,
 					})
 
-					for _, off in ipairs(OCT_TEXT_OUTLINE_OFFSETS) do
+					for _, off in ipairs(TEXT_OUTLINE_OFFSETS) do
 						table.insert(parts.destination, {
 							id = txt_id,
 							op = {2},
@@ -1609,11 +1649,6 @@ local function load_chart(parts_position, use_bar)
 				end
 			end
 
-			-- beatoraja (LuaJ) scales SkinTextFont directly to dst.h, making text appear ~25-30% larger than BMZ Player
-			local function adj_text_h(h)
-				return is_luaj and math.floor(h * 0.78 + 0.5) or h
-			end
-
 			-- Estimated difficulty source name badge in top-left corner when any estimate is shown
 			table.insert(parts.text, {
 				id = "default_chart_oct_est_src",
@@ -1625,9 +1660,8 @@ local function load_chart(parts_position, use_bar)
 				end,
 			})
 			local est_src_draw = function() return est_source_label ~= "" and (current.has_multi or current.est_level ~= "") end
-			local OCT_EST_SRC_OUTLINE = OCT_TEXT_OUTLINE_OFFSETS
 			local est_src_h = adj_text_h(15)
-			for _, off in ipairs(OCT_EST_SRC_OUTLINE) do
+			for _, off in ipairs(TEXT_OUTLINE_OFFSETS) do
 				table.insert(parts.destination, {
 					id = "default_chart_oct_est_src",
 					op = {2},
@@ -1653,9 +1687,8 @@ local function load_chart(parts_position, use_bar)
 				end,
 			})
 			local est_single_draw = function() return not current.has_multi and current.est_level ~= "" end
-			local OCT_EST_OUTLINE_OFFSETS = OCT_TEXT_OUTLINE_OFFSETS
 			local est_single_h = adj_text_h(24)
-			for _, off in ipairs(OCT_EST_OUTLINE_OFFSETS) do
+			for _, off in ipairs(TEXT_OUTLINE_OFFSETS) do
 				table.insert(parts.destination, {
 					id = "default_chart_oct_est_val",
 					op = {2},
@@ -1676,7 +1709,6 @@ local function load_chart(parts_position, use_bar)
 				{id = "default_chart_oct_est_normal", y = 164, r = 110, g = 205, b = 255, get = function() return current.est_normal end},
 				{id = "default_chart_oct_est_hard",   y = 145, r = 255, g = 115, b = 115, get = function() return current.est_hard end},
 			}
-			local OCT_MULTI_OUTLINE = OCT_TEXT_OUTLINE_OFFSETS
 			local est_multi_h = adj_text_h(22)
 			for _, sp in ipairs(OCT_MULTI_EST_SPECS) do
 				table.insert(parts.text, {
@@ -1687,7 +1719,7 @@ local function load_chart(parts_position, use_bar)
 					value = sp.get,
 				})
 				local draw_fn = function() return current.has_multi and sp.get() ~= "" end
-				for _, off in ipairs(OCT_MULTI_OUTLINE) do
+				for _, off in ipairs(TEXT_OUTLINE_OFFSETS) do
 					table.insert(parts.destination, {
 						id = sp.id,
 						op = {2},
@@ -1719,7 +1751,7 @@ local function load_chart(parts_position, use_bar)
 					value = sp.get,
 				})
 				local bl_draw = function() return sp.get() ~= "" end
-				for _, off in ipairs(OCT_MULTI_OUTLINE) do
+				for _, off in ipairs(TEXT_OUTLINE_OFFSETS) do
 					table.insert(parts.destination, {
 						id = sp.id,
 						op = {2},

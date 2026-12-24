@@ -84,36 +84,31 @@
 
 ---
 
-## 導入手順
+## 導入手順（導入ウィザード）
 
-パッケージは **スキンパーツ（`mz-select/`）** と **更新・解析ツール（`tools/`）** の 2 つに分かれています。
+1. パッケージ最上位の **`bms-radarを起動.bat`** をダブルクリックします。
+2. 初回は **「導入ウィザード」**（4 ステップ）が自動で開くので、案内に沿って進めるだけで完了します：
+   - **Step 1**：Node.js（22.5 以上）の自動チェック（未導入時は `winget` で 1 クリック自動インストール可能）＆プレイヤー本体の選択
+   - **Step 2**：選曲スキンへのパーツ自動導入（BMZ Player は元 `mz-select` が未コピーでも自動でコピー作成＋既存データ保護）
+   - **Step 3**：曲フォルダ自動読込＆初回レーダー DB 作成（既定: `walkure`・最速）
+   - **Step 4**：`score.db`（プロファイル）のプレイ件数確認＆プレイ解析レポートの動作確認
+3. 完了後、ゲーム内のスキン設定から以下をお好みで選択してください：
+   - **チャートを使用する**：`10軸レーダー` / `10軸バー` / `ON`（元の譜面情報） / `OFF`（非表示）
+   - **推定難易度ソース**：`walkure`（既定） / `komasan` / `keiz_BMS Difficulty` / `非表示`
+   - **描画軽量化 (beatoraja推奨)**：`OFF` / `ON (軽量)` / `超軽量 (枠線のみ)`（beatoraja 環境では自動で `ON (軽量)` が初期値になります）
 
-1. **スキンパーツの配置**
-   - 本パッケージ内の `mz-select` フォルダの中身を、お使いの選曲スキンフォルダ（BMZ Player は `skins/mz-select/`、beatoraja / LR2oraja は `skin/m_select/`）へ上書きコピーします。
-   - 追加・更新されるファイル：
-     - `customize/advanced/default_chart/parts.lua`（`チャートを使用する` に 10 軸レーダー／10 軸バー分岐を追加）
-     - `customize/advanced/bms-radar/`（本体モジュール・アセット・データ出力先 `data/`）
-2. **初期設定とレーダー DB 作成**
-   - パッケージ最上位の `tools/BMSレーダーCSV更新.bat` を起動します（`tools` フォルダはお好みの場所へ移動してもそのまま動作します）。
-   - 「**設定（本体・DB）**」タブで以下を確認・設定します（本体種類・スキンフォルダ・曲DB・スコアDBは自動検出されますが、手動参照も可能です）：
-     - 使用本体（`BMZ Player` / `beatoraja・LR2oraja`）、**スキンフォルダ**（`mz-select` / `m_select`）、曲DB（`library.db` / `songdata.db`）、スコアDB（`score.db`）
-   - 「**レーダー更新**」タブで「**BMZ設定から読込**（または **beatoraja設定読込**）」→「**全フォルダ更新**」を実行します。
-     - ※ 生成される `radar.csv` / `radar.lua`（レーダー本体）および `est_*.csv` / `est_*.lua`（推定難易度）は、指定したスキンフォルダ内の `customize/advanced/bms-radar/data/` に自動出力されます。
-3. **スキン設定の切り替え**
-   - BMZ Player / beatoraja のスキン設定から以下をお好みで選択してください：
-     - **チャートを使用する**：`10軸レーダー` / `10軸バー` / `ON`（元の譜面情報） / `OFF`（非表示）
-     - **推定難易度ソース**：`walkure`（既定） / `komasan` / `keiz_BMS Difficulty` / `非表示`
-     - **描画軽量化 (beatoraja推奨)**：`OFF` / `ON (軽量)` / `超軽量 (枠線のみ)`（beatoraja 環境では自動で `ON (軽量)` が初期値になります）
+> ※ 手動で配置したい場合は、`mz-select` フォルダの中身をお使いの選曲スキンフォルダ（BMZ Player は `skins/mz-select/` またはポータブル版 `data/skins/mz-select/`、beatoraja / LR2oraja は `skin/m_select/`）へ上書きコピーしても動作します。
 
 ---
 
-## 同梱ツールの使い方 (`tools/`)
+## 同梱ツールの使い方
 
 | ファイル | 用途 |
 | :--- | :--- |
-| `BMSレーダーCSV更新.bat` | GUI（**bms-radar**）を起動し、本体・DB設定、全件再計算、差分更新、推定難易度のみ反映を実行します。 |
-| `BMSレーダー差分更新.bat` | 進捗ダイアログ付きで新規譜面の差分更新を実行します（完了後 1.2 秒で自動クローズ。`-NoGui` 引数で完全バックグラウンド実行も可能）。 |
-| `BMSプレイ解析.bat` | **bms-radar Analytics** を実行し、`score.db` から単体 HTML レポート（`play-report.html`）を生成してブラウザで開きます。 |
+| **`bms-radarを起動.bat`** | **推奨エントリーポイント**。初回は導入ウィザード、2 回目以降は通常画面（クイック差分更新・プレイ解析・詳細設定）を起動します。 |
+| `tools/BMSレーダーCSV更新.bat` | `bms-radarを起動.bat` と同じ GUI を起動します（`tools` フォルダ単体で移動して使う場合用）。 |
+| `tools/BMSレーダー差分更新.bat` | 進捗ダイアログ付きで新規譜面の差分更新を実行します（完了後 1.2 秒で自動クローズ。`-NoGui` 引数で完全バックグラウンド実行も可能）。 |
+| `tools/BMSプレイ解析.bat` | **bms-radar Analytics** を実行し、`score.db` から単体 HTML レポート（`play-report.html`）を生成してブラウザで開きます。 |
 
 ### beatoraja / LR2oraja での快適動作のコツ
 beatoraja / LR2oraja は LuaJ で動作するため、選曲スクロールの滑らかさを重視する場合はスキン設定で以下をおすすめします：

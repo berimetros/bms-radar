@@ -139,24 +139,65 @@ function findBeatorajaRootFromTools() {
   return "";
 }
 
+function countScoreDbPlays(dbPath) {
+  let db = null;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true, timeout: 1000 });
+    const tbls = new Set(
+      db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((t) => String(t.name).toLowerCase())
+    );
+    if (tbls.has("score_history")) {
+      const row = db
+        .prepare("SELECT COUNT(*) AS cnt FROM score_history WHERE autoplay = 0 AND assist_mask = 0 AND clear_type != 'NoPlay'")
+        .get();
+      return Number(row && row.cnt) || 0;
+    }
+    if (tbls.has("score")) {
+      const row = db.prepare("SELECT COUNT(*) AS cnt FROM score WHERE playcount > 0").get();
+      return Number(row && row.cnt) || 0;
+    }
+    return 0;
+  } catch {
+    return -1;
+  } finally {
+    try { if (db) db.close(); } catch {}
+  }
+}
+
 function findLatestScoreDbInDir(searchRoot) {
   if (!searchRoot || !fs.existsSync(searchRoot)) return "";
-  let bestPath = "";
-  let bestMtime = -1;
+  const cands = [];
   try {
     for (const ent of fs.readdirSync(searchRoot, { withFileTypes: true })) {
       if (!ent.isDirectory()) continue;
       const dbPath = path.join(searchRoot, ent.name, "score.db");
       if (fs.existsSync(dbPath)) {
         const st = fs.statSync(dbPath);
-        if (st.mtimeMs > bestMtime) {
-          bestMtime = st.mtimeMs;
-          bestPath = dbPath;
-        }
+        cands.push({
+          name: ent.name,
+          path: dbPath,
+          size: st.size || 0,
+          mtimeMs: st.mtimeMs || 0,
+          plays: countScoreDbPlays(dbPath),
+        });
       }
     }
   } catch {}
-  return bestPath;
+  if (cands.length === 0) return "";
+  if (cands.length === 1) return cands[0].path;
+  cands.sort((a, b) => {
+    const aHas = a.plays > 0 ? 1 : 0;
+    const bHas = b.plays > 0 ? 1 : 0;
+    if (aHas !== bHas) return bHas - aHas;
+    if (aHas && bHas) {
+      if (a.plays !== b.plays) return b.plays - a.plays;
+      if (a.mtimeMs !== b.mtimeMs) return b.mtimeMs - a.mtimeMs;
+      return b.size - a.size;
+    }
+    if (a.size !== b.size) return b.size - a.size;
+    return b.mtimeMs - a.mtimeMs;
+  });
+  return cands[0].path;
 }
 
 function loadSharedGuiConfig() {
@@ -3948,6 +3989,7 @@ function parseArgs(argv) {
     outHtml: DEFAULT_OUT_HTML,
     radarDir: MZ_SELECT_DIR,
     bmzDbPath: DEFAULT_ENV.songDbPath,
+    logFile: "",
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -3956,6 +3998,7 @@ function parseArgs(argv) {
     else if (a === "--out" && argv[i + 1]) args.outHtml = path.resolve(argv[++i]);
     else if (a === "--radar-dir" && argv[i + 1]) args.radarDir = path.resolve(argv[++i]);
     else if ((a === "--bmz-db" || a === "--song-db") && argv[i + 1]) args.bmzDbPath = path.resolve(argv[++i]);
+    else if (a === "--log-file" && argv[i + 1]) args.logFile = path.resolve(argv[++i]);
   }
   return args;
 }
@@ -4176,10 +4219,48 @@ function main() {
 }
 
 if (require.main === module) {
+  const cliArgs = parseArgs(process.argv.slice(2));
+  const logLines = [];
+  const origLog = console.log;
+  const origWarn = console.warn;
+  const origError = console.error;
+  const fmtLogArgs = (items) =>
+    items.map((x) => (typeof x === "string" ? x : x && x.stack ? x.stack : String(x))).join(" ");
+  if (cliArgs.logFile) {
+    console.log = (...items) => {
+      logLines.push(fmtLogArgs(items));
+      origLog.apply(console, items);
+    };
+    console.warn = (...items) => {
+      logLines.push(fmtLogArgs(items));
+      origWarn.apply(console, items);
+    };
+    console.error = (...items) => {
+      logLines.push(fmtLogArgs(items));
+      origError.apply(console, items);
+    };
+  }
+  let exitCode = 0;
   try {
     main();
   } catch (err) {
+    exitCode = 1;
     console.error(`[ERROR] ${err && err.stack ? err.stack : err}`);
-    process.exit(1);
+    process.exitCode = 1;
+  } finally {
+    console.log = origLog;
+    console.warn = origWarn;
+    console.error = origError;
+    if (cliArgs.logFile) {
+      try {
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, "0");
+        const ts = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+        fs.mkdirSync(path.dirname(cliArgs.logFile), { recursive: true });
+        fs.writeFileSync(cliArgs.logFile, `[${ts}] ExitCode=${exitCode}\r\n${logLines.join("\r\n")}\r\n`, "utf8");
+      } catch (logErr) {
+        origError(`[ERROR] Failed to write log file: ${logErr && logErr.message ? logErr.message : logErr}`);
+      }
+    }
   }
 }
