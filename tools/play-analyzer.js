@@ -26,7 +26,74 @@ function findSkinDirInBase(skinsBase) {
   return "";
 }
 
-function detectDefaultRadarDir(guiCfg, engine, songDbPath) {
+function isBmzDataDir(dirPath) {
+  if (!dirPath) return false;
+  try {
+    return (
+      fs.existsSync(path.join(dirPath, "config.toml")) ||
+      fs.existsSync(path.join(dirPath, "library.db"))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function findBmzDataDirFromAncestor(startPath, maxDepth = 3) {
+  if (!startPath) return "";
+  let cur = startPath;
+  try {
+    if (fs.existsSync(cur) && fs.statSync(cur).isFile()) {
+      cur = path.dirname(cur);
+    }
+  } catch {}
+  for (let i = 0; i <= maxDepth; i++) {
+    if (!cur) break;
+    if (isBmzDataDir(cur)) return cur;
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return "";
+}
+
+function findBmzDataDirFromTools() {
+  let cur = __dirname;
+  for (let i = 0; i < 8; i++) {
+    if (!cur) break;
+    if (isBmzDataDir(cur)) return cur;
+    const dataSub = path.join(cur, "data");
+    if (isBmzDataDir(dataSub)) return dataSub;
+    if (fs.existsSync(path.join(cur, "bmz-player.exe")) && fs.existsSync(dataSub)) {
+      return dataSub;
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return "";
+}
+
+function resolveBmzDataDir(guiCfg, appData) {
+  if (guiCfg) {
+    if (guiCfg.songDbPath && String(guiCfg.songDbPath).trim()) {
+      const cand = path.dirname(String(guiCfg.songDbPath).trim());
+      if (isBmzDataDir(cand)) return cand;
+    }
+    if (guiCfg.skinDir && String(guiCfg.skinDir).trim()) {
+      const cand = findBmzDataDirFromAncestor(String(guiCfg.skinDir).trim(), 3);
+      if (cand) return cand;
+    }
+    if (guiCfg.scoreDbPath && String(guiCfg.scoreDbPath).trim()) {
+      const cand = findBmzDataDirFromAncestor(String(guiCfg.scoreDbPath).trim(), 3);
+      if (cand) return cand;
+    }
+  }
+  const detected = findBmzDataDirFromTools();
+  if (detected) return detected;
+  return path.join(appData, "BMZ Player");
+}
+
+function detectDefaultRadarDir(guiCfg, engine, songDbPath, bmzDataDir) {
   if (guiCfg && guiCfg.skinDir && String(guiCfg.skinDir).trim()) {
     return path.join(String(guiCfg.skinDir).trim(), "customize", "advanced", "bms-radar", "data");
   }
@@ -45,9 +112,14 @@ function detectDefaultRadarDir(guiCfg, engine, songDbPath) {
     if (s) return path.join(s, "customize", "advanced", "bms-radar", "data");
   }
   const appData = process.env.APPDATA || path.join(process.env.USERPROFILE || "", "AppData", "Roaming");
-  const bm = findSkinDirInBase(path.join(appData, "BMZ Player", "skins"));
+  const baseBmz = bmzDataDir || resolveBmzDataDir(guiCfg, appData);
+  const bm = findSkinDirInBase(path.join(baseBmz, "skins"));
   if (bm) return path.join(bm, "customize", "advanced", "bms-radar", "data");
-  return path.join(appData, "BMZ Player", "skins", "mz-select", "customize", "advanced", "bms-radar", "data");
+  if (baseBmz !== path.join(appData, "BMZ Player")) {
+    const appBm = findSkinDirInBase(path.join(appData, "BMZ Player", "skins"));
+    if (appBm) return path.join(appBm, "customize", "advanced", "bms-radar", "data");
+  }
+  return path.join(baseBmz, "skins", "mz-select", "customize", "advanced", "bms-radar", "data");
 }
 
 function findBeatorajaRootFromTools() {
@@ -100,6 +172,7 @@ function detectDefaultEnv() {
   const appData = process.env.APPDATA || path.join(process.env.USERPROFILE || "", "AppData", "Roaming");
   const guiCfg = loadSharedGuiConfig();
   const autoBeatorajaRoot = findBeatorajaRootFromTools();
+  const bmzDataDir = resolveBmzDataDir(guiCfg, appData);
   const engine =
     guiCfg && (guiCfg.engine === "beatoraja" || guiCfg.engine === "bmz")
       ? guiCfg.engine
@@ -112,7 +185,7 @@ function detectDefaultEnv() {
     songDbPath =
       engine === "beatoraja" && autoBeatorajaRoot
         ? path.join(autoBeatorajaRoot, "songdata.db")
-        : path.join(appData, "BMZ Player", "library.db");
+        : path.join(bmzDataDir, "library.db");
   }
 
   let scoreDbPath = guiCfg && guiCfg.scoreDbPath ? String(guiCfg.scoreDbPath).trim() : "";
@@ -121,14 +194,14 @@ function detectDefaultEnv() {
       const bRoot = songDbPath ? path.dirname(songDbPath) : autoBeatorajaRoot;
       scoreDbPath = findLatestScoreDbInDir(path.join(bRoot, "player"));
     } else {
-      scoreDbPath = findLatestScoreDbInDir(path.join(appData, "BMZ Player", "profiles"));
+      scoreDbPath = findLatestScoreDbInDir(path.join(bmzDataDir, "profiles"));
     }
   }
   if (!scoreDbPath) {
-    scoreDbPath = path.join(appData, "BMZ Player", "profiles", "default", "score.db");
+    scoreDbPath = path.join(bmzDataDir, "profiles", "default", "score.db");
   }
-  const radarDir = detectDefaultRadarDir(guiCfg, engine, songDbPath);
-  return { engine, songDbPath, scoreDbPath, radarDir };
+  const radarDir = detectDefaultRadarDir(guiCfg, engine, songDbPath, bmzDataDir);
+  return { engine, songDbPath, scoreDbPath, radarDir, bmzDataDir };
 }
 
 const DEFAULT_ENV = detectDefaultEnv();

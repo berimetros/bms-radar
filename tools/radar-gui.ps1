@@ -13,8 +13,102 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CliPath = Join-Path $ScriptDir "cli.js"
 $ConfigPath = Join-Path $ScriptDir "gui-config.json"
 $BmzAppDataDir = Join-Path $env:APPDATA "BMZ Player"
-$BmzConfigPath = Join-Path $BmzAppDataDir "config.toml"
-$DefaultBmzDbPath = Join-Path $BmzAppDataDir "library.db"
+
+function Test-BmzDataDir {
+    param([string]$DirPath)
+    if ([string]::IsNullOrWhiteSpace($DirPath) -or -not (Test-Path -LiteralPath $DirPath -PathType Container)) {
+        return $false
+    }
+    return (
+        (Test-Path -LiteralPath (Join-Path $DirPath "config.toml") -PathType Leaf) -or
+        (Test-Path -LiteralPath (Join-Path $DirPath "library.db") -PathType Leaf)
+    )
+}
+
+function Find-BmzDataDirFromScript {
+    $cur = $ScriptDir
+    for ($i = 0; $i -lt 8; $i++) {
+        if ([string]::IsNullOrWhiteSpace($cur)) { break }
+        if (Test-BmzDataDir $cur) {
+            return $cur
+        }
+        $dataSub = Join-Path $cur "data"
+        if (Test-BmzDataDir $dataSub) {
+            return $dataSub
+        }
+        if ((Test-Path -LiteralPath (Join-Path $cur "bmz-player.exe") -PathType Leaf) -and (Test-Path -LiteralPath $dataSub -PathType Container)) {
+            return $dataSub
+        }
+        $parent = Split-Path -Parent $cur
+        if ($parent -eq $cur) { break }
+        $cur = $parent
+    }
+    # If AppData config.toml does not exist, try detecting a running bmz-player.exe portable instance
+    if (-not (Test-Path -LiteralPath (Join-Path $BmzAppDataDir "config.toml") -PathType Leaf)) {
+        try {
+            $procs = Get-Process -Name "bmz-player" -ErrorAction SilentlyContinue
+            foreach ($proc in $procs) {
+                $exePath = $proc.Path
+                if (-not [string]::IsNullOrWhiteSpace($exePath)) {
+                    $exeDir = Split-Path -Parent $exePath
+                    $pData = Join-Path $exeDir "data"
+                    if (Test-BmzDataDir $pData) {
+                        return $pData
+                    }
+                }
+            }
+        } catch {}
+    }
+    return ""
+}
+
+function Find-BmzDataDirFromAncestor {
+    param([string]$StartPath, [int]$MaxDepth = 3)
+    if ([string]::IsNullOrWhiteSpace($StartPath)) { return "" }
+    $cur = $StartPath
+    if (Test-Path -LiteralPath $cur -PathType Leaf) {
+        $cur = Split-Path -Parent $cur
+    }
+    for ($i = 0; $i -le $MaxDepth; $i++) {
+        if ([string]::IsNullOrWhiteSpace($cur)) { break }
+        if (Test-BmzDataDir $cur) {
+            return $cur
+        }
+        $parent = Split-Path -Parent $cur
+        if ($parent -eq $cur) { break }
+        $cur = $parent
+    }
+    return ""
+}
+
+function Resolve-BmzDataDir {
+    param(
+        [string]$SongDbPath = "",
+        [string]$SkinDir = "",
+        [string]$ScoreDbPath = ""
+    )
+    if (-not [string]::IsNullOrWhiteSpace($SongDbPath)) {
+        $cand = Split-Path -Parent $SongDbPath
+        if (Test-BmzDataDir $cand) { return $cand }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($SkinDir)) {
+        $cand = Find-BmzDataDirFromAncestor -StartPath $SkinDir -MaxDepth 3
+        if ($cand -ne "") { return $cand }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ScoreDbPath)) {
+        $cand = Find-BmzDataDirFromAncestor -StartPath $ScoreDbPath -MaxDepth 3
+        if ($cand -ne "") { return $cand }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($DetectedBmzDataDir)) {
+        return $DetectedBmzDataDir
+    }
+    return $BmzAppDataDir
+}
+
+$DetectedBmzDataDir = Find-BmzDataDirFromScript
+$DefaultBmzDataDir = if ($DetectedBmzDataDir -ne "") { $DetectedBmzDataDir } else { $BmzAppDataDir }
+$BmzConfigPath = Join-Path $DefaultBmzDataDir "config.toml"
+$DefaultBmzDbPath = Join-Path $DefaultBmzDataDir "library.db"
 
 function Find-SkinDirInRoot {
     param([string]$SkinsBase)
@@ -62,7 +156,11 @@ function Detect-SkinDirFromScript {
 }
 
 function Resolve-SkinDirForEngine {
-    param([string]$Engine, [string]$SongDbPath = "")
+    param(
+        [string]$Engine,
+        [string]$SongDbPath = "",
+        [string]$ScoreDbPath = ""
+    )
     if ($Engine -eq "beatoraja") {
         $bRoot = if (-not [string]::IsNullOrWhiteSpace($SongDbPath)) { Split-Path -Parent $SongDbPath } else { $DetectedBeatorajaRoot }
         if (-not [string]::IsNullOrWhiteSpace($bRoot)) {
@@ -72,9 +170,14 @@ function Resolve-SkinDirForEngine {
         }
         return ""
     }
-    $bmzFound = Find-SkinDirInRoot (Join-Path $BmzAppDataDir "skins")
+    $bmzData = Resolve-BmzDataDir -SongDbPath $SongDbPath -ScoreDbPath $ScoreDbPath
+    $bmzFound = Find-SkinDirInRoot (Join-Path $bmzData "skins")
     if ($bmzFound -ne "") { return $bmzFound }
-    return (Join-Path $BmzAppDataDir "skins\mz-select")
+    if ($bmzData -ne $BmzAppDataDir) {
+        $appFound = Find-SkinDirInRoot (Join-Path $BmzAppDataDir "skins")
+        if ($appFound -ne "") { return $appFound }
+    }
+    return (Join-Path $bmzData "skins\mz-select")
 }
 
 function Get-DataDirFromSkinDir {
@@ -162,7 +265,7 @@ $DefaultSongDbPath = if ($DefaultEngine -eq "beatoraja") {
 $DefaultScoreDbPath = if ($DefaultEngine -eq "beatoraja") {
     Find-LatestScoreDb (Join-Path $DetectedBeatorajaRoot "player")
 } else {
-    Find-LatestScoreDb (Join-Path $BmzAppDataDir "profiles")
+    Find-LatestScoreDb (Join-Path $DefaultBmzDataDir "profiles")
 }
 $ScriptSkinDir = Detect-SkinDirFromScript
 $DefaultSkinDir = if ($ScriptSkinDir -ne "") { $ScriptSkinDir } else { Resolve-SkinDirForEngine -Engine $DefaultEngine -SongDbPath $DefaultSongDbPath }
@@ -201,6 +304,8 @@ function Get-BmzSongRoots {
     if (-not (Test-Path -LiteralPath $TomlPath -PathType Leaf)) {
         return $result
     }
+    $tomlDir = Split-Path -Parent $TomlPath
+    $tomlParentDir = if ($tomlDir) { Split-Path -Parent $tomlDir } else { "" }
     $lines = Get-Content -LiteralPath $TomlPath -Encoding UTF8
     $inSongsRoot = $false
     $curPath = $null
@@ -208,7 +313,19 @@ function Get-BmzSongRoots {
 
     $flush = {
         if ($inSongsRoot -and $curEnabled -and -not [string]::IsNullOrWhiteSpace($curPath)) {
-            $norm = Normalize-FolderPath $curPath
+            $resolved = $curPath
+            if (-not [System.IO.Path]::IsPathRooted($resolved)) {
+                $cand1 = if ($tomlDir) { Join-Path $tomlDir $resolved } else { $resolved }
+                $cand2 = if ($tomlParentDir) { Join-Path $tomlParentDir $resolved } else { "" }
+                if (Test-Path -LiteralPath $cand1 -PathType Container) {
+                    $resolved = $cand1
+                } elseif ($cand2 -ne "" -and (Test-Path -LiteralPath $cand2 -PathType Container)) {
+                    $resolved = $cand2
+                } else {
+                    $resolved = $cand1
+                }
+            }
+            $norm = Normalize-FolderPath $resolved
             if (Test-Path -LiteralPath $norm -PathType Container) {
                 if (-not $result.Contains($norm)) {
                     $result.Add($norm)
@@ -235,6 +352,8 @@ function Get-BmzSongRoots {
         if ($inSongsRoot) {
             if ($line -match '^path\s*=\s*"(.*)"\s*$') {
                 $curPath = $Matches[1].Replace('\\', '\')
+            } elseif ($line -match "^path\s*=\s*'(.*)'\s*$") {
+                $curPath = $Matches[1]
             } elseif ($line -match '^enabled\s*=\s*(true|false)\s*$') {
                 $curEnabled = ($Matches[1] -eq "true")
             }
@@ -276,14 +395,30 @@ function Load-GuiConfig {
                 $en = ([string]$obj.engine).Trim().ToLower()
                 if ($en -in @("bmz", "beatoraja")) { $cfg.engine = $en }
             }
-            if ($obj.PSObject.Properties.Match("skinDir").Count -gt 0 -and $obj.skinDir) {
+            $hasSongDb = ($obj.PSObject.Properties.Match("songDbPath").Count -gt 0 -and -not [string]::IsNullOrWhiteSpace([string]$obj.songDbPath))
+            $hasScoreDb = ($obj.PSObject.Properties.Match("scoreDbPath").Count -gt 0 -and -not [string]::IsNullOrWhiteSpace([string]$obj.scoreDbPath))
+            $hasSkinDir = ($obj.PSObject.Properties.Match("skinDir").Count -gt 0 -and -not [string]::IsNullOrWhiteSpace([string]$obj.skinDir))
+            if ($hasSkinDir) {
                 $cfg.skinDir = Normalize-FolderPath ([string]$obj.skinDir)
             }
-            if ($obj.PSObject.Properties.Match("songDbPath").Count -gt 0 -and $obj.songDbPath) {
+            if ($hasSongDb) {
                 $cfg.songDbPath = [string]$obj.songDbPath
             }
-            if ($obj.PSObject.Properties.Match("scoreDbPath").Count -gt 0 -and $obj.scoreDbPath) {
+            if ($hasScoreDb) {
                 $cfg.scoreDbPath = [string]$obj.scoreDbPath
+            }
+            if ($cfg.engine -eq "bmz" -and $hasSkinDir -and (-not $hasSongDb -or -not $hasScoreDb)) {
+                $bmzFromSkin = Find-BmzDataDirFromAncestor -StartPath $cfg.skinDir -MaxDepth 3
+                if ($bmzFromSkin -ne "") {
+                    if (-not $hasSongDb) {
+                        $candSong = Join-Path $bmzFromSkin "library.db"
+                        if (Test-Path -LiteralPath $candSong -PathType Leaf) { $cfg.songDbPath = $candSong }
+                    }
+                    if (-not $hasScoreDb) {
+                        $candScore = Find-LatestScoreDb (Join-Path $bmzFromSkin "profiles")
+                        if ($candScore -ne "") { $cfg.scoreDbPath = $candScore }
+                    }
+                }
             }
             if ($obj.csvPath) { $cfg.csvPath = [string]$obj.csvPath }
             if ($null -ne $obj.mergeMode) { $cfg.mergeMode = [bool]$obj.mergeMode }
@@ -855,8 +990,22 @@ $btnBrowseSkinDir.Add_Click({
         $dlg.SelectedPath = $cur
     }
     if ($dlg.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) {
-        $txtSkinDir.Text = Normalize-FolderPath $dlg.SelectedPath
+        $newSkinDir = Normalize-FolderPath $dlg.SelectedPath
+        $txtSkinDir.Text = $newSkinDir
         & $syncSkinDerivedPaths $true
+        if ((& $getSelectedEngine) -eq "bmz") {
+            $bmzDir = Find-BmzDataDirFromAncestor -StartPath $newSkinDir -MaxDepth 3
+            if ($bmzDir -ne "") {
+                $candSong = Join-Path $bmzDir "library.db"
+                if (Test-Path -LiteralPath $candSong -PathType Leaf) {
+                    $txtSongDbPath.Text = $candSong
+                }
+                $candScore = Find-LatestScoreDb (Join-Path $bmzDir "profiles")
+                if ($candScore -ne "") {
+                    $txtScoreDbPath.Text = $candScore
+                }
+            }
+        }
     }
     $dlg.Dispose()
 })
@@ -868,16 +1017,17 @@ $txtSkinDir.Add_Leave({
 $rdoEngineBmz.Add_CheckedChanged({
     if (-not $rdoEngineBmz.Checked) { return }
     & $syncEngineLabels
+    $bmzData = Resolve-BmzDataDir -SongDbPath $txtSongDbPath.Text.Trim() -SkinDir $txtSkinDir.Text.Trim() -ScoreDbPath $txtScoreDbPath.Text.Trim()
     $curSong = $txtSongDbPath.Text.Trim()
     if ($curSong -eq "" -or $curSong -like "*songdata.db") {
-        $txtSongDbPath.Text = $DefaultBmzDbPath
+        $txtSongDbPath.Text = Join-Path $bmzData "library.db"
     }
     $curScore = $txtScoreDbPath.Text.Trim()
     if ($curScore -eq "" -or $curScore -like "*\player\*\score.db") {
-        $cand = Find-LatestScoreDb (Join-Path $BmzAppDataDir "profiles")
+        $cand = Find-LatestScoreDb (Join-Path $bmzData "profiles")
         if ($cand -ne "") { $txtScoreDbPath.Text = $cand }
     }
-    $newSkin = Resolve-SkinDirForEngine -Engine "bmz" -SongDbPath $txtSongDbPath.Text.Trim()
+    $newSkin = Resolve-SkinDirForEngine -Engine "bmz" -SongDbPath $txtSongDbPath.Text.Trim() -ScoreDbPath $txtScoreDbPath.Text.Trim()
     if ($newSkin -ne "") {
         $txtSkinDir.Text = $newSkin
         & $syncSkinDerivedPaths $true
@@ -937,6 +1087,17 @@ $btnBrowseSongDb.Add_Click({
                 $txtSkinDir.Text = $candSkin
                 & $syncSkinDerivedPaths $true
             }
+        } else {
+            $bmzDir = Split-Path -Parent $dlg.FileName
+            $candScore = Find-LatestScoreDb (Join-Path $bmzDir "profiles")
+            if ($candScore -ne "") {
+                $txtScoreDbPath.Text = $candScore
+            }
+            $candSkin = Find-SkinDirInRoot (Join-Path $bmzDir "skins")
+            if ($candSkin -ne "") {
+                $txtSkinDir.Text = $candSkin
+                & $syncSkinDerivedPaths $true
+            }
         }
     }
     $dlg.Dispose()
@@ -957,8 +1118,11 @@ $btnBrowseScoreDb.Add_Click({
         if ($songDir -and (Test-Path -LiteralPath (Join-Path $songDir "player") -PathType Container)) {
             $dlg.InitialDirectory = Join-Path $songDir "player"
         }
-    } elseif (Test-Path -LiteralPath (Join-Path $BmzAppDataDir "profiles") -PathType Container) {
-        $dlg.InitialDirectory = Join-Path $BmzAppDataDir "profiles"
+    } else {
+        $bmzProfilesDir = Join-Path (Resolve-BmzDataDir -SongDbPath $txtSongDbPath.Text.Trim() -SkinDir $txtSkinDir.Text.Trim() -ScoreDbPath $txtScoreDbPath.Text.Trim()) "profiles"
+        if (Test-Path -LiteralPath $bmzProfilesDir -PathType Container) {
+            $dlg.InitialDirectory = $bmzProfilesDir
+        }
     }
     if ($dlg.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) {
         $txtScoreDbPath.Text = $dlg.FileName
@@ -1045,18 +1209,20 @@ $btnLoadBmz.Add_Click({
         & $appendLog "beatoraja 設定 (config_sys.json) から $added 件のフォルダを追加しました（有効ルート合計: $($roots.Count) 件）。"
         return
     }
-    if (-not (Test-Path -LiteralPath $BmzConfigPath -PathType Leaf)) {
+    $bmzDataDir = Resolve-BmzDataDir -SongDbPath $txtSongDbPath.Text.Trim() -SkinDir $txtSkinDir.Text.Trim() -ScoreDbPath $txtScoreDbPath.Text.Trim()
+    $activeBmzConfig = Join-Path $bmzDataDir "config.toml"
+    if (-not (Test-Path -LiteralPath $activeBmzConfig -PathType Leaf)) {
         [System.Windows.Forms.MessageBox]::Show(
-            "BMZ Player の設定ファイルが見つかりませんでした:`n$BmzConfigPath",
+            "BMZ Player の設定ファイルが見つかりませんでした:`n$activeBmzConfig`n`nポータブル版の場合は「設定（本体・DB）」タブで『曲DB (library.db)』または『スキンフォルダ』を指定してください。",
             "情報",
             [System.Windows.Forms.MessageBoxButtons]::OK,
             [System.Windows.Forms.MessageBoxIcon]::Information
         ) | Out-Null
         return
     }
-    $roots = @(Get-BmzSongRoots $BmzConfigPath)
+    $roots = @(Get-BmzSongRoots $activeBmzConfig)
     $added = if ($roots.Count -gt 0) { & $addFolders ([string[]]$roots) } else { 0 }
-    & $appendLog "BMZ Player 設定から $added 件のフォルダを追加しました（有効ルート合計: $($roots.Count) 件）。"
+    & $appendLog "BMZ Player 設定 ($activeBmzConfig) から $added 件のフォルダを追加しました（有効ルート合計: $($roots.Count) 件）。"
 })
 
 $btnBrowseCsv.Add_Click({
@@ -1485,18 +1651,20 @@ $form.Add_FormClosing({
 
 if ($SelfTest) {
     $eng = & $getSelectedEngine
+    $bmzCfgInfo = ""
     $roots = if ($eng -eq "beatoraja") {
         $bRoot = if ($txtSongDbPath.Text.Trim() -ne "") { Split-Path -Parent $txtSongDbPath.Text.Trim() } else { $DetectedBeatorajaRoot }
         Get-BeatorajaSongRoots $bRoot
     } else {
-        Get-BmzSongRoots $BmzConfigPath
+        $bmzCfgInfo = Join-Path (Resolve-BmzDataDir -SongDbPath $txtSongDbPath.Text.Trim() -SkinDir $txtSkinDir.Text.Trim() -ScoreDbPath $txtScoreDbPath.Text.Trim()) "config.toml"
+        Get-BmzSongRoots $bmzCfgInfo
     }
     $nodeFound = Find-NodeExe
     $curSongDb = $txtSongDbPath.Text.Trim()
     $dbExists = ($curSongDb -ne "") -and (Test-Path -LiteralPath $curSongDb -PathType Leaf)
     $curScoreDb = $txtScoreDbPath.Text.Trim()
     $scoreExists = ($curScoreDb -ne "") -and (Test-Path -LiteralPath $curScoreDb -PathType Leaf)
-    Write-Output ("SELFTEST_OK: Engine={0}, SkinDir={1}, Controls={2}, Roots={3}, Node={4}, SongDbExists={5}, ScoreDbExists={6}, EstSource={7}" -f $eng, $txtSkinDir.Text.Trim(), $form.Controls.Count, $roots.Count, $nodeFound, $dbExists, $scoreExists, (& $getEstSourceCode))
+    Write-Output ("SELFTEST_OK: Engine={0}, SkinDir={1}, BmzConfig={2}, Controls={3}, Roots={4}, Node={5}, SongDbExists={6}, ScoreDbExists={7}, EstSource={8}" -f $eng, $txtSkinDir.Text.Trim(), $bmzCfgInfo, $form.Controls.Count, $roots.Count, $nodeFound, $dbExists, $scoreExists, (& $getEstSourceCode))
     $form.Dispose()
     exit 0
 }

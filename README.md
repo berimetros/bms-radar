@@ -54,7 +54,7 @@
 | :--- | :---: | :---: | :--- | :--- | :--- |
 | **walkure**（既定） | `★`（発狂BMS基準） | EASY / NORMAL / HARD（3段表示） | 発狂BMS・Overjoy 中心（約 1,100 曲規模） | IR 実績ベースの公開統計（`md5` 照合・初回自動取得＋永久キャッシュ） | **最速・導入負荷最小**。`md5` 完全一致で誤照合が少なく、発狂系譜面のクリア目安に最適。 |
 | **komasan** | `★`（発狂BMS基準） | EASY / NORMAL / HARD（3段表示） | 発狂BMS・Satellite / Stella 等を含む広めの収録（約 3,600 曲規模） | IR 実績ベースの公開統計（曲名正規化照合・初回自動取得＋永久キャッシュ） | **高速**。walkure より収録曲数が多く、低サンプル譜面は信頼度区分付きで反映。 |
-| **keiz_BMS Difficulty**（オプション） | `st` / `sl` / `sr`（Stellaverse 基準） | 総合推定値（1段表示） | **ほぼ全 7 鍵 BMS 譜面**（未収録曲・新規譜面もローカル推論可） | 譜面解析＋機械学習モデル（V4.2）ローカル推論＋高速化シード `keiz-seed.pak` 同梱（`sha256` / `md5` 照合） | **網羅性最高**。シード収録曲は即時反映されるが、未収録曲が多いと初回推論に時間がかかるためオプション選択。 |
+| **keiz_BMS Difficulty**（オプション） | `st` / `sl` / `sr`（Stellaverse 基準） | 総合推定値（1段表示） | **ほぼ全 7 鍵 BMS 譜面**（未収録曲・新規譜面もローカル推論可） | 譜面解析＋機械学習モデル（V4.2）ローカル推論（WASM SIMD 高速化・初回推論後はローカルキャッシュ、`sha256` / `md5` 照合） | **網羅性最高**。WASM SIMD で高速にローカル推論できるが、譜面数が多いと初回のみ数分かかるためオプション選択。 |
 
 ### 3. bms-radar Analytics（オフライン HTML プレイ解析）
 `score.db` と 10 軸レーダー・推定難易度を突き合わせ、ブラウザで閲覧できる単体 HTML レポート（`play-report.html`）を生成します。
@@ -71,11 +71,15 @@
 
 ## 動作環境
 
-- **前提スキン**：**BMZ Player** の `mz-select`、または **beatoraja / LR2oraja** の `m-select`（`m_select`）が別途導入済みであること
+- **【必須】Node.js 22.5 以上**（推奨：LTS 版）
+  - レーダー解析・DB 読込・プレイ解析ツール（`tools/`）の実行に **必須** です（標準組み込みの `node:sqlite` を使用するため、22.5 未満では動作しません）。
+  - 公式サイトから Windows インストーラ（`.msi`）をダウンロードし、標準設定のままインストールしてください（外部 npm パッケージの追加インストールは不要です）。
+  - Node.js 公式サイト：https://nodejs.org/
+- **【必須】前提スキン**：**BMZ Player** の `mz-select`、または **beatoraja / LR2oraja** の `m-select`（`m_select`）が別途導入済みであること
   - ※ 本パッケージは必要パーツのみの差分アドオンです（元スキンのフォント・音声・既存カスタマイズは上書きしません）。
   - ※ BMZ Player の `mz-select` を使う場合は、ユーザー側 `skins` フォルダ（`%APPDATA%\BMZ Player\skins\`）にコピーを作って導入してください。
+  - ※ ポータブル版 BMZ Player を使う場合は、ポータブル版フォルダ内の `data\skins\` 配下に導入し、ツールの「設定（本体・DB）」タブで `data\library.db`（またはスキンフォルダ）を指定してください（`tools` フォルダをポータブル版内に置いた場合は自動検出されます）。
   - `m-select`（mnpy様 Google Drive スキンフォルダ内）：https://drive.google.com/drive/folders/1De-sSKu-B2et1h1Bab7XKsaHm-NJBtiD
-- **Node.js 22.5 以上**（標準組み込みの `node:sqlite` を使用するため。外部 npm パッケージのインストールは不要）
 - **Windows 10 / 11**（PowerShell 5.1+）
 
 ---

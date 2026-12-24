@@ -4,16 +4,12 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const crypto = require("crypto");
-const zlib = require("zlib");
 const { Worker } = require("worker_threads");
 
 const DEFAULT_KEIZ_MANIFEST_URL = "https://keiz2924.github.io/bms-analyzer/models/latest-v42.json";
 const DEFAULT_KEIZ_MODELS_DIR = path.join(__dirname, "keiz-sdk", "models");
 const DEFAULT_KEIZ_CACHE_PATH = path.join(__dirname, ".keiz-cache.json");
-const DEFAULT_KEIZ_SEED_PAK_PATH = path.join(__dirname, "keiz-seed.pak");
 const WORKER_SCRIPT_PATH = path.join(__dirname, "keiz-worker.mjs");
-const SEED_PAK_MAGIC = Buffer.from([0x4b, 0x5a, 0x50, 0x4b, 0x00, 0x01, 0x00, 0x00]); // "KZPK\0\1\0\0"
-const SEED_PAK_MASK = crypto.createHash("sha256").update("bms-radar-keiz-seed-pak-v1").digest();
 
 function sha256File(filePath) {
   const h = crypto.createHash("sha256");
@@ -133,78 +129,24 @@ async function checkAndUpdateKeizModel(options = {}) {
   };
 }
 
-function xorMaskBuffer(buf) {
-  const out = Buffer.allocUnsafe(buf.length);
-  const kLen = SEED_PAK_MASK.length;
-  for (let i = 0; i < buf.length; i++) {
-    out[i] = buf[i] ^ SEED_PAK_MASK[i % kLen];
-  }
-  return out;
-}
-
-function writeKeizSeedPak(pakPath, modelSha256, entries) {
-  const rawJson = Buffer.from(JSON.stringify({ modelSha256, entries }), "utf8");
-  const compressed = zlib.deflateSync(rawJson, { level: 9 });
-  const digest = crypto.createHash("sha256").update(compressed).digest();
-  const masked = xorMaskBuffer(compressed);
-  const full = Buffer.concat([SEED_PAK_MAGIC, digest, masked]);
-  fs.mkdirSync(path.dirname(pakPath), { recursive: true });
-  const tmp = pakPath + ".tmp";
-  fs.writeFileSync(tmp, full);
-  fs.renameSync(tmp, pakPath);
-  return { bytes: full.length, count: Object.keys(entries).length };
-}
-
-function loadKeizSeedPak(pakPath, modelSha256) {
-  const p = pakPath || DEFAULT_KEIZ_SEED_PAK_PATH;
-  if (!fs.existsSync(p)) return null;
-  try {
-    const buf = fs.readFileSync(p);
-    if (buf.length < 40 || !buf.subarray(0, 8).equals(SEED_PAK_MAGIC)) return null;
-    const expectedDigest = buf.subarray(8, 40);
-    const compressed = xorMaskBuffer(buf.subarray(40));
-    const gotDigest = crypto.createHash("sha256").update(compressed).digest();
-    if (!gotDigest.equals(expectedDigest)) return null;
-    const j = JSON.parse(zlib.inflateSync(compressed).toString("utf8"));
-    if (j && j.modelSha256 === modelSha256 && j.entries && typeof j.entries === "object") {
-      return j.entries;
-    }
-  } catch {
-    // ignore invalid seed pak
-  }
-  return null;
-}
-
-function loadKeizCache(cachePath, modelSha256, seedPakPath = DEFAULT_KEIZ_SEED_PAK_PATH) {
-  const seedEntries = loadKeizSeedPak(seedPakPath, modelSha256) || {};
-  const localEntries = {};
+function loadKeizCache(cachePath, modelSha256) {
+  const entries = {};
   const p = cachePath || DEFAULT_KEIZ_CACHE_PATH;
   if (fs.existsSync(p)) {
     try {
       const j = JSON.parse(fs.readFileSync(p, "utf8"));
       if (j && j.modelSha256 === modelSha256 && j.entries && typeof j.entries === "object") {
-        Object.assign(localEntries, j.entries);
+        Object.assign(entries, j.entries);
       }
     } catch {
       // ignore corrupt cache
     }
   }
-  const merged = Object.assign({}, seedEntries, localEntries);
-  return { modelSha256, entries: merged, seedEntries, localEntries };
+  return { modelSha256, entries };
 }
 
-function saveKeizCache(cachePath, modelSha256, modelVersion, entries, seedEntries = null) {
+function saveKeizCache(cachePath, modelSha256, modelVersion, entries) {
   const p = cachePath || DEFAULT_KEIZ_CACHE_PATH;
-  let toSave = entries;
-  if (seedEntries && Object.keys(seedEntries).length > 0) {
-    // Only persist user-inferred delta entries not already in keiz-seed.pak
-    toSave = {};
-    for (const [k, v] of Object.entries(entries)) {
-      if (!Object.prototype.hasOwnProperty.call(seedEntries, k)) {
-        toSave[k] = v;
-      }
-    }
-  }
   fs.mkdirSync(path.dirname(p), { recursive: true });
   const tmp = p + ".tmp";
   const payload = {
@@ -212,8 +154,8 @@ function saveKeizCache(cachePath, modelSha256, modelVersion, entries, seedEntrie
     modelVersion,
     modelSha256,
     updatedAt: new Date().toISOString(),
-    count: Object.keys(toSave).length,
-    entries: toSave,
+    count: Object.keys(entries).length,
+    entries,
   };
   fs.writeFileSync(tmp, JSON.stringify(payload), "utf8");
   fs.renameSync(tmp, p);
@@ -232,7 +174,6 @@ async function inferMissingKeizRecords(records, options = {}) {
   const modelInfo = options.modelInfo || (await checkAndUpdateKeizModel(options));
   const cache = loadKeizCache(cachePath, modelInfo.modelSha256);
   const entries = cache.entries;
-  const seedEntries = cache.seedEntries;
 
   // Collect unique missing sha256 with existing file_path
   const missing = [];
@@ -302,7 +243,7 @@ async function inferMissingKeizRecords(records, options = {}) {
         }
         if (doneCount - lastSavedCount >= 400) {
           lastSavedCount = doneCount;
-          saveKeizCache(cachePath, modelInfo.modelSha256, modelInfo.modelVersion, entries, seedEntries);
+          saveKeizCache(cachePath, modelInfo.modelSha256, modelInfo.modelVersion, entries);
           const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
           const rate = (doneCount / Math.max(0.1, (Date.now() - t0) / 1000)).toFixed(1);
           logger(`[KEIZ] Progress: ${doneCount}/${missing.length} (${elapsed}s, ${rate} charts/s)`);
@@ -320,7 +261,7 @@ async function inferMissingKeizRecords(records, options = {}) {
     }
   });
 
-  saveKeizCache(cachePath, modelInfo.modelSha256, modelInfo.modelVersion, entries, seedEntries);
+  saveKeizCache(cachePath, modelInfo.modelSha256, modelInfo.modelVersion, entries);
   const elapsedSec = ((Date.now() - t0) / 1000).toFixed(1);
   logger(`[KEIZ] Finished ${doneCount} charts in ${elapsedSec}s (total cached: ${Object.keys(entries).length}).`);
 
@@ -364,10 +305,7 @@ module.exports = {
   DEFAULT_KEIZ_MANIFEST_URL,
   DEFAULT_KEIZ_MODELS_DIR,
   DEFAULT_KEIZ_CACHE_PATH,
-  DEFAULT_KEIZ_SEED_PAK_PATH,
   checkAndUpdateKeizModel,
-  writeKeizSeedPak,
-  loadKeizSeedPak,
   loadKeizCache,
   saveKeizCache,
   inferMissingKeizRecords,

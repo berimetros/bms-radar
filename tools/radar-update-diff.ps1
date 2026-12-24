@@ -16,12 +16,95 @@ $CliPath = Join-Path $ScriptDir "cli.js"
 $ConfigPath = Join-Path $ScriptDir "gui-config.json"
 $DefaultLogPath = Join-Path $ScriptDir "last-diff-update.log"
 $BmzAppDataDir = Join-Path $env:APPDATA "BMZ Player"
-$BmzConfigPath = Join-Path $BmzAppDataDir "config.toml"
-$DefaultBmzDbPath = Join-Path $BmzAppDataDir "library.db"
+
+function Test-BmzDataDir {
+    param([string]$DirPath)
+    if ([string]::IsNullOrWhiteSpace($DirPath) -or -not (Test-Path -LiteralPath $DirPath -PathType Container)) {
+        return $false
+    }
+    return (
+        (Test-Path -LiteralPath (Join-Path $DirPath "config.toml") -PathType Leaf) -or
+        (Test-Path -LiteralPath (Join-Path $DirPath "library.db") -PathType Leaf)
+    )
+}
+
+function Find-BmzDataDirFromScript {
+    $cur = $ScriptDir
+    for ($i = 0; $i -lt 8; $i++) {
+        if ([string]::IsNullOrWhiteSpace($cur)) { break }
+        if (Test-BmzDataDir $cur) {
+            return $cur
+        }
+        $dataSub = Join-Path $cur "data"
+        if (Test-BmzDataDir $dataSub) {
+            return $dataSub
+        }
+        if ((Test-Path -LiteralPath (Join-Path $cur "bmz-player.exe") -PathType Leaf) -and (Test-Path -LiteralPath $dataSub -PathType Container)) {
+            return $dataSub
+        }
+        $parent = Split-Path -Parent $cur
+        if ($parent -eq $cur) { break }
+        $cur = $parent
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $BmzAppDataDir "config.toml") -PathType Leaf)) {
+        try {
+            $procs = Get-Process -Name "bmz-player" -ErrorAction SilentlyContinue
+            foreach ($proc in $procs) {
+                $exePath = $proc.Path
+                if (-not [string]::IsNullOrWhiteSpace($exePath)) {
+                    $pData = Join-Path (Split-Path -Parent $exePath) "data"
+                    if (Test-BmzDataDir $pData) { return $pData }
+                }
+            }
+        } catch {}
+    }
+    return ""
+}
+
+function Find-BmzDataDirFromAncestor {
+    param([string]$StartPath, [int]$MaxDepth = 3)
+    if ([string]::IsNullOrWhiteSpace($StartPath)) { return "" }
+    $cur = $StartPath
+    if (Test-Path -LiteralPath $cur -PathType Leaf) {
+        $cur = Split-Path -Parent $cur
+    }
+    for ($i = 0; $i -le $MaxDepth; $i++) {
+        if ([string]::IsNullOrWhiteSpace($cur)) { break }
+        if (Test-BmzDataDir $cur) { return $cur }
+        $parent = Split-Path -Parent $cur
+        if ($parent -eq $cur) { break }
+        $cur = $parent
+    }
+    return ""
+}
+
+function Resolve-BmzDataDir {
+    param(
+        [string]$SongDbPath = "",
+        [string]$SkinDir = ""
+    )
+    if (-not [string]::IsNullOrWhiteSpace($SongDbPath)) {
+        $cand = Split-Path -Parent $SongDbPath
+        if (Test-BmzDataDir $cand) { return $cand }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($SkinDir)) {
+        $cand = Find-BmzDataDirFromAncestor -StartPath $SkinDir -MaxDepth 3
+        if ($cand -ne "") { return $cand }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($DetectedBmzDataDir)) {
+        return $DetectedBmzDataDir
+    }
+    return $BmzAppDataDir
+}
+
+$DetectedBmzDataDir = Find-BmzDataDirFromScript
+$DefaultBmzDataDir = if ($DetectedBmzDataDir -ne "") { $DetectedBmzDataDir } else { $BmzAppDataDir }
+$BmzConfigPath = Join-Path $DefaultBmzDataDir "config.toml"
+$DefaultBmzDbPath = Join-Path $DefaultBmzDataDir "library.db"
 $DefaultCsvPath = if ((Split-Path -Leaf $PluginRoot) -ieq "bms-radar") {
     Join-Path (Join-Path $PluginRoot "data") "radar.csv"
 } else {
-    Join-Path (Join-Path $BmzAppDataDir "skins\mz-select\customize\advanced\bms-radar\data") "radar.csv"
+    Join-Path (Join-Path $DefaultBmzDataDir "skins\mz-select\customize\advanced\bms-radar\data") "radar.csv"
 }
 
 if ([string]::IsNullOrWhiteSpace($LogPath)) {
@@ -72,6 +155,8 @@ function Get-BmzSongRoots {
     if (-not (Test-Path -LiteralPath $TomlPath -PathType Leaf)) {
         return $result
     }
+    $tomlDir = Split-Path -Parent $TomlPath
+    $tomlParentDir = if ($tomlDir) { Split-Path -Parent $tomlDir } else { "" }
     $lines = Get-Content -LiteralPath $TomlPath -Encoding UTF8
     $inSongsRoot = $false
     $curPath = $null
@@ -79,7 +164,19 @@ function Get-BmzSongRoots {
 
     $flush = {
         if ($inSongsRoot -and $curEnabled -and -not [string]::IsNullOrWhiteSpace($curPath)) {
-            $norm = Normalize-FolderPath $curPath
+            $resolved = $curPath
+            if (-not [System.IO.Path]::IsPathRooted($resolved)) {
+                $cand1 = if ($tomlDir) { Join-Path $tomlDir $resolved } else { $resolved }
+                $cand2 = if ($tomlParentDir) { Join-Path $tomlParentDir $resolved } else { "" }
+                if (Test-Path -LiteralPath $cand1 -PathType Container) {
+                    $resolved = $cand1
+                } elseif ($cand2 -ne "" -and (Test-Path -LiteralPath $cand2 -PathType Container)) {
+                    $resolved = $cand2
+                } else {
+                    $resolved = $cand1
+                }
+            }
+            $norm = Normalize-FolderPath $resolved
             if (Test-Path -LiteralPath $norm -PathType Container) {
                 if (-not $result.Contains($norm)) {
                     $result.Add($norm)
@@ -106,6 +203,8 @@ function Get-BmzSongRoots {
         if ($inSongsRoot) {
             if ($line -match '^path\s*=\s*"(.*)"\s*$') {
                 $curPath = $Matches[1].Replace('\\', '\')
+            } elseif ($line -match "^path\s*=\s*'(.*)'\s*$") {
+                $curPath = $Matches[1]
             } elseif ($line -match '^enabled\s*=\s*(true|false)\s*$') {
                 $curEnabled = ($Matches[1] -eq "true")
             }
@@ -233,7 +332,8 @@ if (-not $useBmzDb) {
         } elseif ($cfgEngine -eq "beatoraja" -and $DetectedBeatorajaRoot -ne "") {
             $Folders = @(Get-BeatorajaSongRoots -BeatorajaRoot $DetectedBeatorajaRoot)
         } else {
-            $Folders = @(Get-BmzSongRoots -TomlPath $BmzConfigPath)
+            $activeBmzConfig = Join-Path (Resolve-BmzDataDir -SongDbPath $targetDb -SkinDir $cfgSkinDir) "config.toml"
+            $Folders = @(Get-BmzSongRoots -TomlPath $activeBmzConfig)
         }
     }
 

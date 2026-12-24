@@ -8,10 +8,9 @@
 
 ---
 
-## KEIZ2924/bms-analyzer (`tools/keiz-sdk/`, `tools/keiz-seed.pak`)
-This package bundles the inference engine (`v41Parser.js`, `v42Patterns.js`, `v41Features.js`, `v41Model.js`),
-V4.2 model weights (`models/v42_weights.bin`), and a pre-computed hash-to-estimate binary seed (`keiz-seed.pak`)
-derived from KEIZ2924/bms-analyzer, licensed under the MIT License.
+## KEIZ2924/bms-analyzer (`tools/keiz-sdk/`)
+This package bundles the inference engine (`v41Parser.js`, `v42Patterns.js`, `v41Features.js`, `v41Model.js`)
+and V4.2 model weights (`models/v42_weights.bin`) derived from KEIZ2924/bms-analyzer, licensed under the MIT License.
 
 MIT License
 
