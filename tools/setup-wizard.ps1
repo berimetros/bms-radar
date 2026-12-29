@@ -532,6 +532,7 @@ function Show-SetupWizard {
         Applied = $false
         CurrentStep = 1
         BuildProc = $null
+        BuildStderrTask = $null
         BuildProgFile = $null
         BuildLogFile = $null
         BuildDone = $false
@@ -1125,6 +1126,9 @@ function Show-SetupWizard {
                         $tot = [Math]::Max(1, [int]$p.total)
                         $prgWz.Value = [Math]::Min(1000, [Math]::Max(0, [int][Math]::Round(([double]$p.done / $tot) * 1000)))
                         $lblWzBuildStatus.Text = "解析中: $($p.done) / $($p.total) (新規: $($p.analyzed), スキップ: $($p.skipped))"
+                    } elseif ($p.phase -eq "extracting") {
+                        $prgWz.Style = [System.Windows.Forms.ProgressBarStyle]::Marquee
+                        $lblWzBuildStatus.Text = "アーカイブを展開中... ($($p.done) / $($p.total))"
                     } elseif ($p.phase -eq "writing") {
                         $prgWz.Style = [System.Windows.Forms.ProgressBarStyle]::Continuous
                         $prgWz.Value = 1000
@@ -1136,6 +1140,15 @@ function Show-SetupWizard {
         if ($wzState.BuildProc -and $wzState.BuildProc.HasExited) {
             $wzTimer.Stop()
             $rc = $wzState.BuildProc.ExitCode
+            $wzErrText = ""
+            if ($wzState.BuildStderrTask) {
+                try {
+                    if ($wzState.BuildStderrTask.Wait(1500)) {
+                        $wzErrText = [string]$wzState.BuildStderrTask.Result
+                    }
+                } catch {}
+                $wzState.BuildStderrTask = $null
+            }
             $wzState.BuildProc.Dispose()
             $wzState.BuildProc = $null
             $wzState.BuildDone = $true
@@ -1152,7 +1165,10 @@ function Show-SetupWizard {
                 $lblWzBuildStatus.Text = "初回レーダー作成が完了しました！「次へ >」でプレイ解析の確認へ進めます。"
                 $wzState.SetupCompleted = $true
             } else {
-                $lblWzBuildStatus.Text = "エラーで終了しました (終了コード: $rc)。通常画面のログを確認してください。"
+                if (-not [string]::IsNullOrWhiteSpace($wzErrText) -and $wzState.BuildLogFile) {
+                    try { [System.IO.File]::AppendAllText($wzState.BuildLogFile, "`r`n[STDERR]`r`n" + $wzErrText.Trim() + "`r`n", [System.Text.Encoding]::UTF8) } catch {}
+                }
+                $lblWzBuildStatus.Text = "エラーで終了しました (終了コード: $rc)。ログ: $($wzState.BuildLogFile)"
             }
             if ($wzState.BuildProgFile -and (Test-Path -LiteralPath $wzState.BuildProgFile)) {
                 Remove-Item -LiteralPath $wzState.BuildProgFile -Force -ErrorAction SilentlyContinue
@@ -1223,6 +1239,7 @@ function Show-SetupWizard {
 
         $argList = New-Object System.Collections.Generic.List[string]
         $argList.Add("--no-warnings")
+        $argList.Add("--max-old-space-size=4096")
         $argList.Add((Format-ProcessArg $cliPath))
         if ($wzState.SongDbPath -and (Test-Path -LiteralPath $wzState.SongDbPath -PathType Leaf)) {
             $argList.Add("--from-song-db")
@@ -1247,10 +1264,13 @@ function Show-SetupWizard {
         $psi.WorkingDirectory = $ScriptDir
         $psi.UseShellExecute = $false
         $psi.CreateNoWindow = $true
+        $psi.RedirectStandardError = $true
+        $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
 
         $proc = New-Object System.Diagnostics.Process
         $proc.StartInfo = $psi
         [void]$proc.Start()
+        $wzState.BuildStderrTask = $proc.StandardError.ReadToEndAsync()
         $wzState.BuildProc = $proc
         $btnWzBuild.Enabled = $false
         $btnWzBuildCancel.Enabled = $true

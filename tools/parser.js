@@ -153,12 +153,19 @@ function decodeBmsBuffer(buf) {
   return text;
 }
 
+const MAX_BMS_FILE_BYTES = 32 * 1024 * 1024;
+const MAX_RAW_EVENTS = 150000;
+
 /**
  * Parse a 7-key SP BMS/BME/BML buffer into timeline events and metadata.
  * @param {Buffer} buf
  * @param {string|null} [precomputedMd5]
  */
 function parseBms(buf, precomputedMd5 = null) {
+  if (!buf || buf.byteLength > MAX_BMS_FILE_BYTES) {
+    const mb = buf ? (buf.byteLength / (1024 * 1024)).toFixed(1) : "0";
+    throw new Error(`Chart file exceeds safety limit (${mb} MB > ${MAX_BMS_FILE_BYTES / (1024 * 1024)} MB)`);
+  }
   const md5 = precomputedMd5 || crypto.createHash("md5").update(buf).digest("hex");
   const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
 
@@ -309,6 +316,9 @@ function parseBms(buf, precomputedMd5 = null) {
           } else if (kind === CH_MINE) {
             rawEvents.push({ measure, frac, order: 2, type: "mine", lane: chLane, value: 0, id: val, beat: 0 });
           }
+        }
+        if (rawEvents.length > MAX_RAW_EVENTS) {
+          throw new Error(`Chart exceeds safety limit (>${MAX_RAW_EVENTS} events)`);
         }
       }
       continue;
@@ -504,6 +514,8 @@ function parseBms(buf, precomputedMd5 = null) {
 module.exports = {
   parseBms,
   decodeBmsBuffer,
+  MAX_BMS_FILE_BYTES,
+  MAX_RAW_EVENTS,
   KEY_LANES,
   LN_LANES,
   MINE_LANES,

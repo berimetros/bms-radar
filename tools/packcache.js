@@ -22,6 +22,7 @@ class BmsPackCache {
     this.readFd = null;
     this.appendBinChunks = [];
     this.appendIdxLines = [];
+    this.pendingAppendBytes = 0;
     this.pendingOffset = 0;
     this._loadIndex();
   }
@@ -122,26 +123,36 @@ class BmsPackCache {
     this.index.set(md5, { offset, compLen });
     this.appendBinChunks.push(compBuf);
     this.appendIdxLines.push(`${md5}\t${offset}\t${compLen}\n`);
+    this.pendingAppendBytes += compLen;
     this.pendingOffset += compLen;
   }
 
   flushAppends() {
     if (this.appendBinChunks.length === 0) return 0;
     const added = this.appendBinChunks.length;
-    this.closeRead();
-    fs.mkdirSync(path.dirname(this.binPath), { recursive: true });
-    const binFd = fs.openSync(this.binPath, "a");
+    let binFd = null;
     try {
+      this.closeRead();
+      fs.mkdirSync(path.dirname(this.binPath), { recursive: true });
+      binFd = fs.openSync(this.binPath, "a");
       const merged = Buffer.concat(this.appendBinChunks);
       fs.writeSync(binFd, merged, 0, merged.byteLength);
-    } finally {
       fs.closeSync(binFd);
+      binFd = null;
+      fs.appendFileSync(this.idxPath, this.appendIdxLines.join(""), "utf8");
+      this.binSize = this.pendingOffset;
+      return added;
+    } catch {
+      if (binFd !== null) {
+        try { fs.closeSync(binFd); } catch {}
+      }
+      this.pendingOffset = this.binSize;
+      return 0;
+    } finally {
+      this.appendBinChunks = [];
+      this.appendIdxLines = [];
+      this.pendingAppendBytes = 0;
     }
-    fs.appendFileSync(this.idxPath, this.appendIdxLines.join(""), "utf8");
-    this.binSize = this.pendingOffset;
-    this.appendBinChunks = [];
-    this.appendIdxLines = [];
-    return added;
   }
 }
 

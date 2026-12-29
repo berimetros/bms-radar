@@ -5,7 +5,7 @@ const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const { Worker } = require("worker_threads");
-const { parseBms } = require("./parser");
+const { parseBms, MAX_BMS_FILE_BYTES } = require("./parser");
 const { AXES, CONFIG, analyzeChart, buildRecordFromAnalyzed } = require("./analyzer");
 const {
   ARCHIVE_EXTS,
@@ -21,7 +21,32 @@ const { BmsPackCache } = require("./packcache");
 const { recordCsvIntegrity } = require("./integrity");
 const { queryEverythingFiles } = require("./everything");
 
-const DEFAULT_WORKERS = Math.max(1, Math.min(os.cpus().length - 2, 12));
+const TOTAL_RAM_GB = os.totalmem() / (1024 * 1024 * 1024);
+const MAX_WORKERS_BY_RAM =
+  TOTAL_RAM_GB <= 8 ? 4 : TOTAL_RAM_GB <= 16 ? 6 : TOTAL_RAM_GB <= 24 ? 8 : 10;
+const DEFAULT_WORKERS = Math.max(1, Math.min(os.cpus().length - 2, MAX_WORKERS_BY_RAM));
+const WORKER_MAX_OLD_GEN_MB = 512;
+const MAX_WORKER_CRASHES = 12;
+
+let activeLogFile = null;
+let activeLogger = null;
+
+function appendFatalErrorToLog(err) {
+  const msg = err && err.stack ? err.stack : String(err);
+  if (activeLogger) {
+    activeLogger.error(msg);
+    return;
+  }
+  const line = `[ERROR] ${msg}`;
+  console.error(line);
+  if (activeLogFile) {
+    try {
+      fs.appendFileSync(activeLogFile, line + "\n", "utf8");
+    } catch {
+      // ignore log write failure
+    }
+  }
+}
 
 const BMS_EXTS = new Set([".bms", ".bme", ".bml"]);
 
@@ -280,6 +305,7 @@ function writeAtomicText(destPath, content) {
 
 function createLogger(logFile) {
   const resolved = logFile ? path.resolve(logFile) : null;
+  activeLogFile = resolved;
   if (resolved) {
     fs.mkdirSync(path.dirname(resolved), { recursive: true });
     fs.writeFileSync(resolved, "", "utf8");
@@ -295,11 +321,12 @@ function createLogger(logFile) {
       }
     }
   };
-  return {
+  activeLogger = {
     info: (msg) => write("INFO", msg),
     warn: (msg) => write("WARN", msg),
     error: (msg) => write("ERROR", msg),
   };
+  return activeLogger;
 }
 
 function createProgressReporter(progressFile) {
@@ -549,18 +576,88 @@ async function collectBmsFilesParallel(targets, onProgress, logger, concurrency 
   return { files: outFiles, baseDirs, archiveMtimeMap, stats };
 }
 
+async function readChartBufferGuarded(actualPath) {
+  let fh = null;
+  try {
+    fh = await fs.promises.open(actualPath, "r");
+    const st = await fh.stat();
+    if (st.isDirectory()) {
+      const err = new Error("EISDIR");
+      err.code = "EISDIR";
+      throw err;
+    }
+    if (st.size > MAX_BMS_FILE_BYTES) {
+      const mb = (st.size / (1024 * 1024)).toFixed(1);
+      const err = new Error(
+        `Chart file exceeds safety limit (${mb} MB > ${MAX_BMS_FILE_BYTES / (1024 * 1024)} MB)`
+      );
+      err.isOversized = true;
+      throw err;
+    }
+    const ab = new ArrayBuffer(st.size);
+    const buf = Buffer.from(ab);
+    let offset = 0;
+    while (offset < st.size) {
+      const { bytesRead } = await fh.read(buf, offset, st.size - offset, offset);
+      if (bytesRead <= 0) break;
+      offset += bytesRead;
+    }
+    return { ab, byteOffset: 0, byteLength: offset };
+  } finally {
+    if (fh) {
+      try {
+        await fh.close();
+      } catch {
+        // ignore close error
+      }
+    }
+  }
+}
+
+async function analyzeOneTaskSafely(task, existingMd5Set) {
+  const actualPath = task.readPath || task.filePath;
+  try {
+    const { ab, byteOffset, byteLength } = await readChartBufferGuarded(actualPath);
+    const buf = Buffer.from(ab, byteOffset, byteLength);
+    const md5 = crypto.createHash("md5").update(buf).digest("hex");
+    if (existingMd5Set && existingMd5Set.has(md5)) {
+      return { idx: task.idx, status: "skip_existing", md5 };
+    }
+    const parsed = parseBms(buf, md5);
+    const { raw, scores } = analyzeChart(parsed);
+    return {
+      idx: task.idx,
+      status: "ok",
+      md5: parsed.md5,
+      rec: buildRecordFromAnalyzed(task.filePath, parsed, raw, scores),
+    };
+  } catch (err) {
+    if (err && (err.code === "ENOENT" || err.code === "EISDIR") && (task.preMd5 || task.readPath)) {
+      return { idx: task.idx, status: "skip_missing" };
+    }
+    return {
+      idx: task.idx,
+      status: "error",
+      filePath: task.filePath,
+      error: err && err.message ? err.message : String(err),
+    };
+  }
+}
+
 async function runWorkerPool(
   tasks,
   workerCount,
   skipExistingMd5,
   existingMd5List,
   onBatchDone,
-  packCache = null
+  packCache = null,
+  logger = null
 ) {
   const BATCH_SIZE = 64;
   const IO_CONCURRENCY = 8;
+  const MAX_READY_BYTES = 48 * 1024 * 1024;
   const numWorkers = Math.min(workerCount, Math.max(1, Math.ceil(tasks.length / BATCH_SIZE)));
-  const maxReady = BATCH_SIZE * numWorkers * 2;
+  const maxReady = Math.min(BATCH_SIZE * numWorkers * 2, 384);
   const workerPath = path.join(__dirname, "worker.js");
   const resultsByIdx = new Map();
 
@@ -590,57 +687,201 @@ async function runWorkerPool(
 
   let cacheHitCount = 0;
   let pendingPackFlushes = 0;
+  const existingMd5Set = skipExistingMd5 && existingMd5List ? new Set(existingMd5List) : null;
 
   await new Promise((resolve, reject) => {
-    let failed = false;
+    let settled = false;
     let nextRead = 0;
     let activeReads = 0;
+    let readyBytes = 0;
     let finishedCount = 0;
+    let crashCount = 0;
+    let recoveringCount = 0;
     const readyQueue = [];
     const idleWorkers = [];
-    const workersList = [];
+    const activeWorkers = new Set();
+    const inFlightByWorker = new Map();
 
-    const cleanupAll = () => {
-      for (const w of workersList) {
-        w.terminate().catch(() => {});
-      }
+    const cleanupAll = async () => {
+      const list = Array.from(activeWorkers);
+      activeWorkers.clear();
+      idleWorkers.length = 0;
+      inFlightByWorker.clear();
+      await Promise.allSettled(list.map((w) => w.terminate().catch(() => {})));
       if (packCache) packCache.closeRead();
     };
 
+    const failPool = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanupAll().finally(() => reject(err));
+    };
+
     const checkDone = () => {
-      if (!failed && finishedCount >= orderedTasks.length) {
-        failed = true;
-        cleanupAll();
-        resolve();
+      if (!settled && finishedCount >= orderedTasks.length && recoveringCount === 0) {
+        settled = true;
+        cleanupAll().finally(() => resolve());
       }
     };
 
     const tryDispatch = () => {
-      if (failed) return;
+      if (settled) return;
       const readingDone = nextRead >= orderedTasks.length && activeReads === 0;
       while (idleWorkers.length > 0 && readyQueue.length > 0) {
-        if (!readingDone && readyQueue.length < BATCH_SIZE) break;
+        if (!readingDone && readyQueue.length < BATCH_SIZE && readyBytes < MAX_READY_BYTES) break;
         const w = idleWorkers.pop();
+        if (!activeWorkers.has(w)) continue;
         const batch = readyQueue.splice(0, BATCH_SIZE);
+        const batchMeta = new Array(batch.length);
         const transfers = [];
         const seenAb = new Set();
         for (let i = 0; i < batch.length; i++) {
-          const ab = batch[i].ab;
+          const item = batch[i];
+          readyBytes -= item.byteLength || 0;
+          if (readyBytes < 0) readyBytes = 0;
+          batchMeta[i] = {
+            idx: item.idx,
+            filePath: item.filePath,
+            readPath: item.readPath,
+            preMd5: item.preMd5,
+          };
+          const ab = item.ab;
           if (ab && !seenAb.has(ab)) {
             seenAb.add(ab);
             transfers.push(ab);
           }
         }
-        w.postMessage(batch, transfers);
+        inFlightByWorker.set(w, batchMeta);
+        try {
+          w.postMessage(batch, transfers);
+        } catch (postErr) {
+          inFlightByWorker.delete(w);
+          handleWorkerFailure(w, postErr);
+        }
+      }
+    };
+
+    const recoverBatch = async (batchMeta, reason) => {
+      recoveringCount++;
+      try {
+        for (let i = 0; i < batchMeta.length; i++) {
+          if (settled) return;
+          const r = await analyzeOneTaskSafely(batchMeta[i], existingMd5Set);
+          if (r.status === "error" && logger) {
+            logger.warn(`Recovered worker crash (${reason}) -> failed chart ${r.filePath}: ${r.error}`);
+          }
+          resultsByIdx.set(r.idx, r);
+          finishedCount++;
+          if (onBatchDone) onBatchDone([r]);
+        }
+      } finally {
+        recoveringCount--;
+        if (!settled) {
+          tryDispatch();
+          pumpRead();
+          checkDone();
+        }
+      }
+    };
+
+    const spawnWorker = () => {
+      const w = new Worker(workerPath, {
+        workerData: {
+          skipExistingMd5,
+          existingMd5List,
+          wantPackCompress: Boolean(packCache),
+        },
+        resourceLimits: {
+          maxOldGenerationSizeMb: WORKER_MAX_OLD_GEN_MB,
+        },
+      });
+      activeWorkers.add(w);
+      idleWorkers.push(w);
+
+      w.on("message", (resList) => {
+        if (settled) return;
+        inFlightByWorker.delete(w);
+        for (let j = 0; j < resList.length; j++) {
+          const r = resList[j];
+          if (packCache && r.compAb && r.compLen > 0 && r.md5) {
+            packCache.queueAppendCompressed(r.md5, Buffer.from(r.compAb, 0, r.compLen));
+            r.compAb = null;
+            pendingPackFlushes++;
+          }
+          resultsByIdx.set(r.idx, r);
+        }
+        if (
+          packCache &&
+          (pendingPackFlushes >= 1000 || packCache.pendingAppendBytes >= 16 * 1024 * 1024)
+        ) {
+          packCache.flushAppends();
+          pendingPackFlushes = 0;
+        }
+        finishedCount += resList.length;
+        if (onBatchDone) onBatchDone(resList);
+        if (activeWorkers.has(w)) idleWorkers.push(w);
+        tryDispatch();
+        pumpRead();
+        checkDone();
+      });
+
+      w.on("error", (err) => {
+        handleWorkerFailure(w, err);
+      });
+
+      w.on("exit", (code) => {
+        if (code !== 0) {
+          handleWorkerFailure(w, new Error(`Worker exited unexpectedly with code ${code}`));
+        }
+      });
+
+      return w;
+    };
+
+    const handleWorkerFailure = (w, err) => {
+      if (settled || !activeWorkers.has(w)) return;
+      activeWorkers.delete(w);
+      const idleIdx = idleWorkers.indexOf(w);
+      if (idleIdx >= 0) idleWorkers.splice(idleIdx, 1);
+      const batchMeta = inFlightByWorker.get(w) || [];
+      inFlightByWorker.delete(w);
+      w.terminate().catch(() => {});
+
+      crashCount++;
+      const reason = err && err.message ? err.message : String(err);
+      if (crashCount > MAX_WORKER_CRASHES) {
+        failPool(new Error(`Workers crashed too many times (${crashCount}): ${reason}`));
+        return;
+      }
+      if (logger) {
+        logger.warn(
+          `Worker failure #${crashCount}/${MAX_WORKER_CRASHES} (${reason}); isolating ${batchMeta.length} chart(s) and continuing.`
+        );
+      }
+      if (finishedCount < orderedTasks.length && activeWorkers.size < numWorkers) {
+        try {
+          spawnWorker();
+        } catch (spawnErr) {
+          failPool(spawnErr);
+          return;
+        }
+      }
+      if (batchMeta.length > 0) {
+        recoverBatch(batchMeta, reason);
+      } else {
+        tryDispatch();
+        pumpRead();
+        checkDone();
       }
     };
 
     const pumpRead = () => {
-      if (failed) return;
+      if (settled) return;
       // Fast synchronous sequential reads from local SSD pack cache first
       while (
         nextRead < orderedTasks.length &&
         readyQueue.length + activeReads < maxReady &&
+        (readyQueue.length === 0 || readyBytes < MAX_READY_BYTES) &&
         packCache &&
         orderedTasks[nextRead].preMd5 &&
         packCache.has(orderedTasks[nextRead].preMd5)
@@ -649,6 +890,7 @@ async function runWorkerPool(
         const chunk = packCache.readCompressedAb(task.preMd5);
         if (chunk) {
           cacheHitCount++;
+          readyBytes += chunk.byteLength;
           readyQueue.push({
             idx: task.idx,
             filePath: task.filePath,
@@ -660,7 +902,7 @@ async function runWorkerPool(
             compressed: true,
             alreadyPacked: true,
           });
-          if (readyQueue.length >= BATCH_SIZE && idleWorkers.length > 0) {
+          if ((readyQueue.length >= BATCH_SIZE || readyBytes >= MAX_READY_BYTES) && idleWorkers.length > 0) {
             tryDispatch();
           }
         } else {
@@ -673,26 +915,17 @@ async function runWorkerPool(
       while (
         activeReads < IO_CONCURRENCY &&
         nextRead < orderedTasks.length &&
-        readyQueue.length + activeReads < maxReady
+        readyQueue.length + activeReads < maxReady &&
+        (readyQueue.length === 0 || readyBytes < MAX_READY_BYTES)
       ) {
         const task = orderedTasks[nextRead++];
         const actualPath = task.readPath || task.filePath;
         const alreadyPacked = Boolean(packCache && task.preMd5 && packCache.has(task.preMd5));
         activeReads++;
-        fs.promises
-          .readFile(actualPath)
-          .then((buf) => {
-            if (failed) return;
-            let ab;
-            let byteOffset = 0;
-            const byteLength = buf.byteLength;
-            if (buf.byteOffset === 0 && byteLength === buf.buffer.byteLength) {
-              ab = buf.buffer;
-            } else {
-              const copy = new Uint8Array(byteLength);
-              copy.set(buf);
-              ab = copy.buffer;
-            }
+        readChartBufferGuarded(actualPath)
+          .then(({ ab, byteOffset, byteLength }) => {
+            if (settled) return;
+            readyBytes += byteLength;
             readyQueue.push({
               idx: task.idx,
               filePath: task.filePath,
@@ -706,7 +939,7 @@ async function runWorkerPool(
             });
           })
           .catch((err) => {
-            if (failed) return;
+            if (settled) return;
             let r;
             if (err && (err.code === "ENOENT" || err.code === "EISDIR") && (task.preMd5 || task.readPath)) {
               r = { idx: task.idx, status: "skip_missing" };
@@ -718,13 +951,13 @@ async function runWorkerPool(
                 error: err && err.message ? err.message : String(err),
               };
             }
-            resultsByIdx.set(task.idx, r);
+            resultsByIdx.set(r.idx, r);
             finishedCount++;
             if (onBatchDone) onBatchDone([r]);
           })
           .finally(() => {
             activeReads--;
-            if (failed) return;
+            if (settled) return;
             tryDispatch();
             pumpRead();
             checkDone();
@@ -735,54 +968,7 @@ async function runWorkerPool(
     };
 
     for (let i = 0; i < numWorkers; i++) {
-      const w = new Worker(workerPath, {
-        workerData: {
-          skipExistingMd5,
-          existingMd5List,
-          wantPackCompress: Boolean(packCache),
-        },
-      });
-      workersList.push(w);
-      idleWorkers.push(w);
-
-      w.on("message", (resList) => {
-        if (failed) return;
-        for (let j = 0; j < resList.length; j++) {
-          const r = resList[j];
-          if (packCache && r.compAb && r.compLen > 0 && r.md5) {
-            packCache.queueAppendCompressed(r.md5, Buffer.from(r.compAb, 0, r.compLen));
-            r.compAb = null;
-            pendingPackFlushes++;
-          }
-          resultsByIdx.set(r.idx, r);
-        }
-        if (packCache && pendingPackFlushes >= 2000) {
-          packCache.flushAppends();
-          pendingPackFlushes = 0;
-        }
-        finishedCount += resList.length;
-        if (onBatchDone) onBatchDone(resList);
-        idleWorkers.push(w);
-        tryDispatch();
-        pumpRead();
-        checkDone();
-      });
-
-      w.on("error", (err) => {
-        if (!failed) {
-          failed = true;
-          cleanupAll();
-          reject(err);
-        }
-      });
-
-      w.on("exit", (code) => {
-        if (!failed && code !== 0 && finishedCount < orderedTasks.length) {
-          failed = true;
-          cleanupAll();
-          reject(new Error(`Worker exited unexpectedly with code ${code}`));
-        }
-      });
+      spawnWorker();
     }
 
     pumpRead();
@@ -1157,9 +1343,68 @@ function writeShardedLuaDb(luaPath, headerComment, entryLines) {
   return { luaPath, shardCount: shards.length };
 }
 
+function createShardedLuaWriter(luaPath, headerComment) {
+  const dir = path.dirname(luaPath);
+  const base = path.basename(luaPath, ".lua");
+  let cur = [];
+  let curBytes = 2048;
+  let totalEntries = 0;
+  const partNames = [];
+
+  const flushPart = (isFinal) => {
+    if (isFinal && partNames.length === 0) {
+      writeAtomicText(luaPath, buildLuaShardText(headerComment, cur));
+      cleanupStaleLuaShards(luaPath, 0);
+      cur = [];
+      return { luaPath, shardCount: 1, count: totalEntries };
+    }
+    if (cur.length === 0) return null;
+    const partIdx = partNames.length + 1;
+    const partName = `${base}_p${partIdx}.lua`;
+    partNames.push(partName);
+    writeAtomicText(
+      path.join(dir, partName),
+      buildLuaShardText(`${headerComment} (part ${partIdx})`, cur)
+    );
+    cur = [];
+    curBytes = 2048;
+    return null;
+  };
+
+  return {
+    addLine(line) {
+      const lineBytes = Buffer.byteLength(line, "utf8") + 1;
+      if (cur.length > 0 && curBytes + lineBytes > MAX_LUA_SHARD_BYTES) {
+        flushPart(false);
+      }
+      cur.push(line);
+      curBytes += lineBytes;
+      totalEntries++;
+    },
+    finish() {
+      const single = flushPart(true);
+      if (single) return single;
+      cleanupStaleLuaShards(luaPath, partNames.length);
+      const manifestLines = [
+        `${headerComment} (sharded manifest: ${partNames.length} parts)`,
+        "return {",
+        "  sharded = true,",
+        "  parts = {",
+      ];
+      for (const pn of partNames) {
+        manifestLines.push(`    "${luaEscapeString(pn)}",`);
+      }
+      manifestLines.push("  },");
+      manifestLines.push("}");
+      writeAtomicText(luaPath, manifestLines.join("\n") + "\n");
+      return { luaPath, shardCount: partNames.length, count: totalEntries };
+    },
+  };
+}
+
 function writeLuaDbSafe(records, csvOutPath) {
   const luaPath = resolveLuaDbPath(csvOutPath);
-  const entryLines = new Array(records.length);
+  const writer = createShardedLuaWriter(luaPath, "-- Auto-generated by bms-radar cli.js");
   for (let i = 0; i < records.length; i++) {
     const r = records[i];
     const sha = luaEscapeString((r.sha256 || "").toLowerCase());
@@ -1179,15 +1424,15 @@ function writeLuaDbSafe(records, csvOutPath) {
       clampScore(r.axis),
       clampScore(r.gachi),
     ];
-    entryLines[i] = `  add("${sha}","${md5}","${title}","${nc}",{${scores.join(",")}})`;
+    writer.addLine(`  add("${sha}","${md5}","${title}","${nc}",{${scores.join(",")}})`);
   }
-  writeShardedLuaDb(luaPath, "-- Auto-generated by bms-radar cli.js", entryLines);
+  writer.finish();
   return luaPath;
 }
 
 function writeEstLuaDbSafe(records, csvOutPath) {
   const luaPath = resolveLuaDbPath(csvOutPath);
-  const entryLines = [];
+  const writer = createShardedLuaWriter(luaPath, "-- Auto-generated estimate DB by bms-radar cli.js");
   for (let i = 0; i < records.length; i++) {
     const r = records[i];
     const est = String(r.bmsir_est_level == null ? "" : r.bmsir_est_level).trim();
@@ -1206,30 +1451,48 @@ function writeEstLuaDbSafe(records, csvOutPath) {
     if (estEasy !== "" || estHard !== "") {
       vec += `,"${luaEscapeString(estEasy)}","${luaEscapeString(estEasyConf)}","${luaEscapeString(estHard)}","${luaEscapeString(estHardConf)}"`;
     }
-    entryLines.push(`  add("${sha}","${md5}","${title}","${nc}",{${vec}})`);
+    writer.addLine(`  add("${sha}","${md5}","${title}","${nc}",{${vec}})`);
   }
-  writeShardedLuaDb(luaPath, "-- Auto-generated estimate DB by bms-radar cli.js", entryLines);
-  return { luaPath, count: entryLines.length };
+  const res = writer.finish();
+  return { luaPath, count: res.count };
 }
 
 function writeEstCsvSafe(records, outPath) {
   const resolvedOut = path.resolve(outPath);
-  const rows = [EST_CSV_HEADER.join(",")];
-  for (let i = 0; i < records.length; i++) {
-    const r = records[i];
-    const est = String(r.bmsir_est_level == null ? "" : r.bmsir_est_level).trim();
-    const estEasy = String(r.est_easy == null ? "" : r.est_easy).trim();
-    const estHard = String(r.est_hard == null ? "" : r.est_hard).trim();
-    if (est === "" && estEasy === "" && estHard === "") continue;
-    rows.push(
-      `${r.md5 || ""},${r.sha256 || ""},${csvEscape(r.title)},${r.notes_count ?? ""},` +
-      `${csvEscape(est)},${csvEscape(r.bmsir_confidence)},` +
-      `${csvEscape(estEasy)},${csvEscape(r.est_easy_conf)},` +
-      `${csvEscape(estHard)},${csvEscape(r.est_hard_conf)}`
-    );
+  fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
+  const tmpPath = `${resolvedOut}.${process.pid}.tmp`;
+  const CHUNK_ROWS = 4000;
+  let chunk = [EST_CSV_HEADER.join(",")];
+  let count = 0;
+  let fd = null;
+  try {
+    fd = fs.openSync(tmpPath, "w");
+    for (let i = 0; i < records.length; i++) {
+      const r = records[i];
+      const est = String(r.bmsir_est_level == null ? "" : r.bmsir_est_level).trim();
+      const estEasy = String(r.est_easy == null ? "" : r.est_easy).trim();
+      const estHard = String(r.est_hard == null ? "" : r.est_hard).trim();
+      if (est === "" && estEasy === "" && estHard === "") continue;
+      count++;
+      chunk.push(
+        `${r.md5 || ""},${r.sha256 || ""},${csvEscape(r.title)},${r.notes_count ?? ""},` +
+        `${csvEscape(est)},${csvEscape(r.bmsir_confidence)},` +
+        `${csvEscape(estEasy)},${csvEscape(r.est_easy_conf)},` +
+        `${csvEscape(estHard)},${csvEscape(r.est_hard_conf)}`
+      );
+      if (chunk.length >= CHUNK_ROWS) {
+        fs.writeSync(fd, chunk.join("\n") + "\n", null, "utf8");
+        chunk = [];
+      }
+    }
+    if (chunk.length > 0) {
+      fs.writeSync(fd, chunk.join("\n") + "\n", null, "utf8");
+    }
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
   }
-  writeAtomicText(resolvedOut, rows.join("\n") + "\n");
-  return { csvPath: resolvedOut, count: rows.length - 1 };
+  safeReplaceFile(tmpPath, resolvedOut);
+  return { csvPath: resolvedOut, count };
 }
 
 function clearEstimateFields(records) {
@@ -1247,22 +1510,38 @@ function clearEstimateFields(records) {
 
 function writeCsvSafe(records, outPath) {
   const resolvedOut = path.resolve(outPath);
-  const rows = new Array(records.length + 1);
-  rows[0] = CSV_HEADER.join(",");
-  for (let i = 0; i < records.length; i++) {
-    const r = records[i];
-    rows[i + 1] =
-      `${r.md5 || ""},${r.sha256 || ""},${csvEscape(r.title)},${csvEscape(r.level)},` +
-      `${r.notes_count ?? ""},${r.duration_sec ?? ""},` +
-      `${clampScore(r.notes)},${clampScore(r.peak)},${clampScore(r.chord)},${clampScore(r.ln)},` +
-      `${clampScore(r.scratch)},${clampScore(r.gimmick)},${clampScore(r.jack)},${clampScore(r.delay)},` +
-      `${clampScore(r.axis)},${clampScore(r.gachi)},` +
-      `${r.raw_notes ?? ""},${r.raw_peak ?? ""},${r.raw_chord ?? ""},${r.raw_ln ?? ""},` +
-      `${r.raw_scratch ?? ""},${r.raw_gimmick ?? ""},${r.raw_jack ?? ""},${r.raw_delay ?? ""},` +
-      `${r.raw_axis ?? ""},${r.raw_gachi ?? ""},` +
-      `${csvEscape(r.file_path)}`;
+  fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
+  const tmpPath = `${resolvedOut}.${process.pid}.tmp`;
+  const CHUNK_ROWS = 4000;
+  let chunk = [CSV_HEADER.join(",")];
+  let fd = null;
+  try {
+    fd = fs.openSync(tmpPath, "w");
+    for (let i = 0; i < records.length; i++) {
+      const r = records[i];
+      chunk.push(
+        `${r.md5 || ""},${r.sha256 || ""},${csvEscape(r.title)},${csvEscape(r.level)},` +
+        `${r.notes_count ?? ""},${r.duration_sec ?? ""},` +
+        `${clampScore(r.notes)},${clampScore(r.peak)},${clampScore(r.chord)},${clampScore(r.ln)},` +
+        `${clampScore(r.scratch)},${clampScore(r.gimmick)},${clampScore(r.jack)},${clampScore(r.delay)},` +
+        `${clampScore(r.axis)},${clampScore(r.gachi)},` +
+        `${r.raw_notes ?? ""},${r.raw_peak ?? ""},${r.raw_chord ?? ""},${r.raw_ln ?? ""},` +
+        `${r.raw_scratch ?? ""},${r.raw_gimmick ?? ""},${r.raw_jack ?? ""},${r.raw_delay ?? ""},` +
+        `${r.raw_axis ?? ""},${r.raw_gachi ?? ""},` +
+        `${csvEscape(r.file_path)}`
+      );
+      if (chunk.length >= CHUNK_ROWS) {
+        fs.writeSync(fd, chunk.join("\n") + "\n", null, "utf8");
+        chunk = [];
+      }
+    }
+    if (chunk.length > 0) {
+      fs.writeSync(fd, chunk.join("\n") + "\n", null, "utf8");
+    }
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
   }
-  writeAtomicText(resolvedOut, rows.join("\n") + "\n");
+  safeReplaceFile(tmpPath, resolvedOut);
   try {
     recordCsvIntegrity(resolvedOut, records.length);
   } catch {
@@ -1639,6 +1918,14 @@ async function main() {
         } (skipped ${hybridDirsSkipped} known song dirs, ${hybridArchivesSkipped} known archives) for ${targetInfos.length} target(s).`
       );
     }
+    // Release DB scan intermediates before worker pool starts
+    dbRows = null;
+    dbArcRows = null;
+    seenDbPaths.clear();
+    dbArchives.clear();
+    leafDirs.clear();
+    ancestorDirs.clear();
+    pureLeafDirs.clear();
   } else {
     const scanned = await collectBmsFilesParallel(
       opts.targets,
@@ -1715,9 +2002,11 @@ async function main() {
 
   const recordSkippedMd5 = (md5) => {
     skipped++;
-    if (md5 && md5Map.has(md5) && !seenMd5InRun.has(md5)) {
+    if (opts.showTable && md5 && md5Map.has(md5) && !seenMd5InRun.has(md5)) {
       seenMd5InRun.add(md5);
       tableRecords.push(md5Map.get(md5));
+    } else if (md5) {
+      seenMd5InRun.add(md5);
     }
   };
 
@@ -1733,7 +2022,9 @@ async function main() {
     } else {
       newRecords.push(rec);
     }
-    tableRecords.push(rec);
+    if (opts.showTable) {
+      tableRecords.push(rec);
+    }
   };
 
   const tasks = [];
@@ -1814,38 +2105,84 @@ async function main() {
         };
 
         const packCache = opts.usePackCache ? new BmsPackCache() : null;
+        const applyTaskResults = (taskList, resMap) => {
+          for (let t = 0; t < taskList.length; t++) {
+            const r = resMap.get(taskList[t].idx);
+            if (!r) {
+              errors++;
+              continue;
+            }
+            if (r.status === "error") {
+              errors++;
+              logger.warn(`Failed to analyze ${r.filePath}: ${r.error}`);
+            } else if (r.status === "skip_missing") {
+              skipped++;
+            } else if (r.status === "skip_existing") {
+              recordSkippedMd5(r.md5);
+            } else if (r.status === "ok") {
+              if (skipExistingMd5 && (md5Map.has(r.md5) || seenMd5InRun.has(r.md5))) {
+                recordSkippedMd5(r.md5);
+              } else if (isUpdateMerge && seenMd5InRun.has(r.md5)) {
+                skipped++;
+              } else {
+                applyAnalyzedRec(r.md5, r.rec);
+              }
+            }
+          }
+        };
 
         // Run plain chart analysis in parallel while archives extract concurrently
-        const resultsByIdx =
-          plainTasks.length > 0
-            ? await runWorkerPool(
-                plainTasks,
-                opts.workers,
-                skipExistingMd5,
-                existingMd5List,
-                handleProgressBatch,
-                packCache
-              )
-            : new Map();
-        if (packCache && resultsByIdx._cacheHitCount > 0) {
-          logger.info(
-            `Pack cache accelerated ${resultsByIdx._cacheHitCount}/${plainTasks.length} charts from local SSD.`
+        if (plainTasks.length > 0) {
+          const plainResults = await runWorkerPool(
+            plainTasks,
+            opts.workers,
+            skipExistingMd5,
+            existingMd5List,
+            handleProgressBatch,
+            packCache,
+            logger
           );
+          if (packCache && plainResults._cacheHitCount > 0) {
+            logger.info(
+              `Pack cache accelerated ${plainResults._cacheHitCount}/${plainTasks.length} charts from local SSD.`
+            );
+          }
+          // Merge and release plain results immediately before archive workers start
+          applyTaskResults(plainTasks, plainResults);
+          plainResults.clear();
+          plainTasks.length = 0;
         }
 
+        if (archiveTasks.length > 0) {
+          logger.info(`Waiting for archive extraction (${archiveTasks.length} chart entries)...`);
+          report(
+            {
+              phase: "extracting",
+              done: progDone,
+              total: items.length,
+              analyzed: progAnalyzed,
+              updated: progUpdated,
+              skipped: progSkipped,
+              errors: progErrors,
+              currentFile: "",
+            },
+            true
+          );
+        }
         arcPrep = await arcPrepPromise;
 
         const activeArchiveTasks = [];
         for (let i = 0; i < archiveTasks.length; i++) {
           const at = archiveTasks[i];
           if (at.skipMissing) {
-            resultsByIdx.set(at.idx, { idx: at.idx, status: "skip_missing" });
             progDone++;
             progSkipped++;
+            skipped++;
           } else {
             activeArchiveTasks.push(at);
           }
         }
+        archiveTasks.length = 0;
 
         if (activeArchiveTasks.length >= 64) {
           const arcResults = await runWorkerPool(
@@ -1853,74 +2190,26 @@ async function main() {
             opts.workers,
             skipExistingMd5,
             existingMd5List,
-            handleProgressBatch
+            handleProgressBatch,
+            null,
+            logger
           );
-          for (const [k, v] of arcResults) {
-            resultsByIdx.set(k, v);
-          }
+          applyTaskResults(activeArchiveTasks, arcResults);
+          arcResults.clear();
         } else if (activeArchiveTasks.length > 0) {
           const existingMd5Set = skipExistingMd5 ? new Set(existingMd5List) : null;
+          const arcResults = new Map();
           const arcBatchDone = [];
           for (let i = 0; i < activeArchiveTasks.length; i++) {
-            const { idx, filePath, readPath, preMd5 } = activeArchiveTasks[i];
-            const actualPath = readPath || filePath;
-            let res;
-            try {
-              if ((preMd5 || readPath) && !fs.existsSync(actualPath)) {
-                res = { idx, status: "skip_missing" };
-              } else {
-                const buf = fs.readFileSync(actualPath);
-                const md5 = crypto.createHash("md5").update(buf).digest("hex");
-                if (existingMd5Set && existingMd5Set.has(md5)) {
-                  res = { idx, status: "skip_existing", md5 };
-                } else {
-                  const parsed = parseBms(buf, md5);
-                  const { raw, scores } = analyzeChart(parsed);
-                  res = {
-                    idx,
-                    status: "ok",
-                    md5: parsed.md5,
-                    rec: buildRecordFromAnalyzed(filePath, parsed, raw, scores),
-                  };
-                }
-              }
-            } catch (err) {
-              res = {
-                idx,
-                status: "error",
-                filePath,
-                error: err && err.message ? err.message : String(err),
-              };
-            }
-            resultsByIdx.set(idx, res);
+            const res = await analyzeOneTaskSafely(activeArchiveTasks[i], existingMd5Set);
+            arcResults.set(res.idx, res);
             arcBatchDone.push(res);
           }
           handleProgressBatch(arcBatchDone);
+          applyTaskResults(activeArchiveTasks, arcResults);
+          arcResults.clear();
         }
-
-        for (let t = 0; t < tasks.length; t++) {
-          const r = resultsByIdx.get(tasks[t].idx);
-          if (!r) {
-            errors++;
-            continue;
-          }
-          if (r.status === "error") {
-            errors++;
-            logger.warn(`Failed to analyze ${r.filePath}: ${r.error}`);
-          } else if (r.status === "skip_missing") {
-            skipped++;
-          } else if (r.status === "skip_existing") {
-            recordSkippedMd5(r.md5);
-          } else if (r.status === "ok") {
-            if (skipExistingMd5 && (md5Map.has(r.md5) || seenMd5InRun.has(r.md5))) {
-              recordSkippedMd5(r.md5);
-            } else if (isUpdateMerge && seenMd5InRun.has(r.md5)) {
-              skipped++;
-            } else {
-              applyAnalyzedRec(r.md5, r.rec);
-            }
-          }
-        }
+        activeArchiveTasks.length = 0;
       } else {
         arcPrep = await arcPrepPromise;
         const activeTasks = [];
@@ -2047,7 +2336,17 @@ async function main() {
   );
 }
 
+process.on("uncaughtException", (err) => {
+  appendFatalErrorToLog(err);
+  process.exit(1);
+});
+
+process.on("unhandledRejection", (err) => {
+  appendFatalErrorToLog(err);
+  process.exit(1);
+});
+
 main().catch((err) => {
-  console.error(`[ERROR] ${err && err.stack ? err.stack : err}`);
+  appendFatalErrorToLog(err);
   process.exit(1);
 });

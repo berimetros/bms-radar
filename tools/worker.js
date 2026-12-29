@@ -3,9 +3,11 @@
 const fs = require("fs");
 const crypto = require("crypto");
 const { parentPort, workerData } = require("worker_threads");
-const { parseBms } = require("./parser");
+const { parseBms, MAX_BMS_FILE_BYTES } = require("./parser");
 const { analyzeChart, buildRecordFromAnalyzed } = require("./analyzer");
 const { compressBmsBuffer, decompressBmsBuffer } = require("./packcache");
+
+const MAX_PACK_CACHE_BYTES = 2 * 1024 * 1024;
 
 const skipExistingMd5 = Boolean(workerData && workerData.skipExistingMd5);
 const existingMd5Set =
@@ -39,6 +41,17 @@ parentPort.on("message", (batch) => {
         md5 = crypto.createHash("md5").update(buf).digest("hex");
       }
 
+      if (buf.byteLength > MAX_BMS_FILE_BYTES) {
+        const mb = (buf.byteLength / (1024 * 1024)).toFixed(1);
+        results[i] = {
+          idx,
+          status: "error",
+          filePath,
+          error: `Chart file exceeds safety limit (${mb} MB > ${MAX_BMS_FILE_BYTES / (1024 * 1024)} MB)`,
+        };
+        continue;
+      }
+
       if (existingMd5Set && existingMd5Set.has(md5)) {
         results[i] = { idx, status: "skip_existing", md5 };
         continue;
@@ -50,7 +63,7 @@ parentPort.on("message", (batch) => {
 
       let compAb = null;
       let compLen = 0;
-      if (wantPackCompress && !compressed && !alreadyPacked && buf.byteLength > 0) {
+      if (wantPackCompress && !compressed && !alreadyPacked && buf.byteLength > 0 && buf.byteLength <= MAX_PACK_CACHE_BYTES) {
         const cbuf = compressBmsBuffer(buf);
         const copy = new Uint8Array(cbuf.byteLength);
         copy.set(cbuf);

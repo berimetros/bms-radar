@@ -904,6 +904,7 @@ $tabSettings.ResumeLayout($false)
 
 # --- Helpers & State ---
 $script:ActiveProcess = $null
+$script:StderrTask = $null
 $script:ProgressTmpFile = $null
 $script:LogTmpFile = $null
 $script:LogLinesRead = 0
@@ -1408,6 +1409,11 @@ $pollTimer.Add_Tick({
                     } else {
                         $lblStatus.Text = "解析中: $($lastProg.done) / $($lastProg.total) (新規: $($lastProg.analyzed), スキップ: $($lastProg.skipped), エラー: $($lastProg.errors))"
                     }
+                } elseif ($lastProg.phase -eq "extracting") {
+                    if ($prgBar.Style -ne [System.Windows.Forms.ProgressBarStyle]::Marquee) {
+                        $prgBar.Style = [System.Windows.Forms.ProgressBarStyle]::Marquee
+                    }
+                    $lblStatus.Text = "アーカイブを展開中... ($($lastProg.done) / $($lastProg.total))"
                 } elseif ($lastProg.phase -eq "writing") {
                     $prgBar.Style = [System.Windows.Forms.ProgressBarStyle]::Continuous
                     $prgBar.Value = 1000
@@ -1425,6 +1431,15 @@ $pollTimer.Add_Tick({
     if ($script:ActiveProcess -and $script:ActiveProcess.HasExited) {
         $pollTimer.Stop()
         $exitCode = $script:ActiveProcess.ExitCode
+        $stderrText = ""
+        if ($script:StderrTask) {
+            try {
+                if ($script:StderrTask.Wait(1500)) {
+                    $stderrText = [string]$script:StderrTask.Result
+                }
+            } catch {}
+            $script:StderrTask = $null
+        }
         $script:ActiveProcess.Dispose()
         $script:ActiveProcess = $null
         & $syncLogFile
@@ -1462,6 +1477,12 @@ $pollTimer.Add_Tick({
                 [System.Windows.Forms.MessageBoxIcon]::Information
             ) | Out-Null
         } else {
+            if (-not [string]::IsNullOrWhiteSpace($stderrText)) {
+                $trimmedErr = $stderrText.Trim()
+                if ($txtLog.TextLength -eq 0 -or -not $txtLog.Text.Contains($trimmedErr.Substring(0, [Math]::Min(60, $trimmedErr.Length)))) {
+                    & $appendLog "[STDERR]`r`n$trimmedErr"
+                }
+            }
             $lblStatus.Text = "エラーで終了しました (コード: $exitCode)"
             [System.Windows.Forms.MessageBox]::Show(
                 "CSV 更新がエラーで終了しました (終了コード: $exitCode)。`nログを確認してください。",
@@ -1558,6 +1579,7 @@ $startUpdate = {
 
     $argList = New-Object System.Collections.Generic.List[string]
     $argList.Add("--no-warnings")
+    $argList.Add("--max-old-space-size=4096")
     $argList.Add((Format-ProcessArg $CliPath))
     if ($useDb) {
         $argList.Add("--from-song-db")
@@ -1604,6 +1626,8 @@ $startUpdate = {
     $psi.WorkingDirectory = $ScriptDir
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
 
     $scanTag = if ($useDb) { "DB高速+新規検出" } elseif ($chkUseBmzDb.Checked) { "直接走査 ※曲DB未検出" } else { "直接走査" }
     & $appendLog "開始 ($modeLabel / $scanTag / 推定:$estSourceCode): 対象フォルダ $($targetFolders.Count) 件 -> $csvPath"
@@ -1611,6 +1635,7 @@ $startUpdate = {
     $proc = New-Object System.Diagnostics.Process
     $proc.StartInfo = $psi
     [void]$proc.Start()
+    $script:StderrTask = $proc.StandardError.ReadToEndAsync()
     $script:ActiveProcess = $proc
 
     & $setRunningState $true
@@ -1686,6 +1711,7 @@ $btnApplyEstOnly.Add_Click({
 
     $argList = New-Object System.Collections.Generic.List[string]
     $argList.Add("--no-warnings")
+    $argList.Add("--max-old-space-size=4096")
     $argList.Add((Format-ProcessArg $CliPath))
     if ($selSongDb -ne "" -and (Test-Path -LiteralPath $selSongDb -PathType Leaf)) {
         $argList.Add("--from-song-db")
@@ -1722,11 +1748,14 @@ $btnApplyEstOnly.Add_Click({
     $psi.WorkingDirectory = $ScriptDir
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
 
     & $appendLog "推定値のみ反映開始 (ソース:$estSourceCode) -> $destCsv"
     $proc = New-Object System.Diagnostics.Process
     $proc.StartInfo = $psi
     [void]$proc.Start()
+    $script:StderrTask = $proc.StandardError.ReadToEndAsync()
     $script:ActiveProcess = $proc
 
     & $setRunningState $true

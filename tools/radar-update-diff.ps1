@@ -380,6 +380,7 @@ try {
 
     $argList = New-Object System.Collections.Generic.List[string]
     $argList.Add("--no-warnings")
+    $argList.Add("--max-old-space-size=4096")
     $argList.Add((Format-ProcessArg $CliPath))
     if ($useBmzDb) {
         $argList.Add("--from-song-db")
@@ -428,16 +429,26 @@ try {
     $psi.Arguments = [string]::Join(" ", $argList)
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
     $psi.WorkingDirectory = $SkinsRoot
 
     Write-UpdateLog ("START: engine=" + $cfgEngine + " useDb=" + $useBmzDb + " db=" + $targetDb + " csv=" + $CsvPath)
     $swAll = [System.Diagnostics.Stopwatch]::StartNew()
     $proc = [System.Diagnostics.Process]::Start($psi)
+    $stderrTask = $proc.StandardError.ReadToEndAsync()
     $script:RadarExitCode = 0
 
     if ($NoGui) {
         $proc.WaitForExit()
         $script:RadarExitCode = $proc.ExitCode
+        if ($script:RadarExitCode -ne 0) {
+            try {
+                if ($stderrTask.Wait(1500) -and -not [string]::IsNullOrWhiteSpace([string]$stderrTask.Result)) {
+                    Write-UpdateLog ("[STDERR]`r`n" + ([string]$stderrTask.Result).Trim())
+                }
+            } catch {}
+        }
     } else {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
@@ -537,6 +548,11 @@ try {
                             $prg.Value = [Math]::Min(1000, [Math]::Max(0, [int][Math]::Round(([double]$p.done / $tot) * 1000)))
                             $lblMain.Text = "解析中: $($p.done) / $($p.total) (新規: $($p.analyzed), スキップ: $($p.skipped))"
                             if ($p.currentFile) { $lblSub.Text = [string]$p.currentFile }
+                        } elseif ($p.phase -eq "extracting") {
+                            if ($prg.Style -ne [System.Windows.Forms.ProgressBarStyle]::Marquee) {
+                                $prg.Style = [System.Windows.Forms.ProgressBarStyle]::Marquee
+                            }
+                            $lblMain.Text = "アーカイブを展開中... ($($p.done) / $($p.total))"
                         } elseif ($p.phase -eq "writing") {
                             $prg.Style = [System.Windows.Forms.ProgressBarStyle]::Continuous
                             $prg.Value = 1000
@@ -574,6 +590,11 @@ try {
                     $script:CloseAtUtc = [DateTime]::UtcNow.AddMilliseconds(1200)
                 } else {
                     $script:RadarExitCode = $proc.ExitCode
+                    try {
+                        if ($stderrTask.Wait(1500) -and -not [string]::IsNullOrWhiteSpace([string]$stderrTask.Result)) {
+                            Write-UpdateLog ("[STDERR]`r`n" + ([string]$stderrTask.Result).Trim())
+                        }
+                    } catch {}
                     $lblMain.Text = "エラーで終了しました (コード: $($script:RadarExitCode))"
                     $lblSub.Text = "ログを確認してください: $LogPath"
                 }
